@@ -2706,7 +2706,7 @@ const QUICKLOOK = () => [
   tk('Water saturation', 100, [cu('SW', 'Sw', '#2f5fe0', 1, 0)], [fl({color: '#f08a80', alpha: .9, lsrc: 'curve', lval: 'SW', rsrc: 'const', rval: 0})]),
   tk('Net Res', 50, [cu('NET_RES', 'Net Res', '#1e4fd8', 0, 1.1)], [fl({color: '#1e4fd8', alpha: 1, lsrc: 'const', lval: 0, rval: 'NET_RES'})]),
   tk('Net Pay', 50, [cu('NET_PAY', 'Net Pay', '#e53935', 0, 1.1)], [fl({color: '#e53935', alpha: 1, lsrc: 'const', lval: 0, rval: 'NET_PAY'})]),
-  tk('Gross', 50, [cu('GROSS', 'Gross', 'ink', 0, 1.1)], [fl({color: 'ink', alpha: 1, lsrc: 'const', lval: 0, rval: 'GROSS'})]),
+  tk('Gross', 50, [cu('GROSS', 'Gross', '#a52a2a', 0, 1.1)], [fl({color: '#a52a2a', alpha: 1, lsrc: 'const', lval: 0, rval: 'GROSS'})]),
 ];
 TEMPLATES.Quicklook = QUICKLOOK;
 const XTEMPLATES = {
@@ -2899,6 +2899,7 @@ regTab('log', 'Well Log', () => {
       pick.onchange = () => { if (pick.value === '') return; addLibraryTrack(lib[+pick.value]); touch(); T.open['t' + (tracks().length - 1)] = true; T.syncGear(); }; gearEl.append(h('div', {style: 'margin:6px 8px'}, pick)); }
     gearEl.append(h('button', {class: 'lnk', onclick: () => { tracks().push(tk('Track ' + (tracks().length + 1), 130, [cu('GR', 'Gamma Ray', '#3fb950', 0, 150)])); touch(); T.open['t' + (tracks().length - 1)] = true; T.syncGear(); }}, '+ Add track'));
   };
+  bus.on('page', () => { if (A.page === 'quicklook' && A.logCfg.name === 'Quicklook'){ for (const t of A.logCfg.tracks) if (t.name === 'Gross'){ for (const c of t.curves) if (c.color === 'ink') c.color = '#a52a2a'; for (const f of t.fills) if (f.color === 'ink') f.color = '#a52a2a'; } } });
   bus.on('page', () => { if (A.page === 'quicklook' && (A.logCfg.name !== 'Quicklook' || !A.logCfg.tracks.some(t => t.name === 'Gross'))){ A.logCfg = {name: 'Quicklook', tracks: QUICKLOOK()}; save(); T.syncGear(); T.invalidate(); } });
   T.reset = () => { A.win = null; };
   bus.on('sel', () => { T.invalidate(); if (T.gearOpen) T.syncGear(); }); bus.on('type', () => T.invalidate()); onData('log', ['rows', 'curves', 'theme', 'win', 'project', 'done']); bus.on('project', () => { A.win = null; });
