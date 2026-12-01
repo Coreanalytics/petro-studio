@@ -2960,7 +2960,11 @@ regTab('xsec', 'Cross Section', () => {
   const flatDepthOf = w => { const v = (T.flatDepths || {})[w.api]; return Number.isFinite(v) ? v : (Number.isFinite(T.flatDepth) ? T.flatDepth : NaN); };
   const flatLbl = () => T.flat === '@depth' ? 'depth ' + (Number.isFinite(T.flatDepth) ? T.flatDepth : 'per well') : 'top ' + T.flat;
   const offOf = w => T.flat === 'None' ? depthOff(w) : T.flat === '@depth' ? flatDepthOf(w) : ((Number.isFinite(w.tops[T.flat]) ? w.tops[T.flat] : NaN) + depthOff(w) * 0);
-  const trk = () => T.tracks || (T.tracks = (XTL[T.plot] || XTL['Correlation Section'])());
+  // the log plots listed in the cross section are saved per plot as you edit them, and come back the next time (Reset in the gear panel restores the default)
+  const XS_KEY = 'ps-xstracks', xsSaved = () => { try { return store.get(XS_KEY, {}) || {}; } catch (e) { return {}; } };
+  function loadTracks(){ const tpl = (XTL[T.plot] || XTL['Correlation Section'])(), sv = xsSaved()[T.plot]; T.tpl = {plot: T.plot, json: JSON.stringify(tpl)}; const r = Array.isArray(sv) && sv.length ? sv : tpl; T.tpl.last = JSON.stringify(r); return r; }
+  function persistXT(){ if (!T.tracks || !T.tpl) return; const j = JSON.stringify(T.tracks); if (j === T.tpl.last) return; T.tpl.last = j; const all = xsSaved(); if (j === T.tpl.json) delete all[T.tpl.plot]; else all[T.tpl.plot] = JSON.parse(j); store.set(XS_KEY, all); }
+  const trk = () => T.tracks || (T.tracks = loadTracks());
   function ensure(apis){ let win = getWin(); if (!win || !(win.bot > win.top)){ const f = T.flat === 'None' ? fitWin(apis, {off: depthOff2}) : (() => { let lo = Infinity, hi = -Infinity; for (const a of apis){ const w = wellOf(a), o = offOf(w); if (!Number.isFinite(o)) continue; lo = Math.min(lo, w.depth[0] - o); hi = Math.max(hi, w.depth[w.depth.length - 1] - o); } return Number.isFinite(lo) ? {top: Math.max(lo, -400), bot: Math.min(hi, 900)} : {top: -200, bot: 600}; })();
       if (usesLog()) A.win = f; else T.win = f; } return getWin(); }
   const depthOff2 = w => depthOff(w);
@@ -2979,7 +2983,7 @@ regTab('xsec', 'Cross Section', () => {
       h('button', {class: 'xg', title: 'Save the cross section as a PNG image', onclick: () => { try { const a = h('a', {href: cv.toDataURL('image/png'), download: 'cross-section.png'}); document.body.append(a); a.click(); a.remove(); } catch (e) { toast('Could not save the image.'); } }}, svgi('M4 8h3l2-3h6l2 3h3v11H4z M12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z')));
   }
   T.draw = () => {
-    drawBar(); const apis = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW, n = Math.max(1, apis.length), titleH = T.title === 'None' || (T.title === 'Default') ? 0 : 22, pix = Math.max(10, +T.pix || 50), gaps = [];
+    drawBar(); persistXT(); const apis = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW, n = Math.max(1, apis.length), titleH = T.title === 'None' || (T.title === 'Default') ? 0 : 22, pix = Math.max(10, +T.pix || 50), gaps = [];
     { const ds = []; for (let i = 0; i < apis.length - 1; i++){ const p = wellOf(apis[i]), q = wellOf(apis[i + 1]); ds.push(p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0); } const avg = ds.reduce((s, d) => s + d, 0) / (ds.length || 1) || 1; for (const d of ds) gaps.push(T.spacing === 'variable' ? Math.max(24, Math.min(320, d / avg * pix)) : pix); }
     const X0 = []; { let cx = 8; for (let i = 0; i < apis.length; i++){ X0.push(cx); cx += colW + (gaps[i] || 0); } } const W0 = (X0.length ? X0[X0.length - 1] + colW : 0) + 8;
     cv.style.width = Math.max(W0, r.width - 2) + 'px'; cv.style.height = Math.max(100, r.height - 2) + 'px'; const {g, w: W, h: H} = setupCanvas(cv); g.clearRect(0, 0, W, H);
@@ -3062,7 +3066,8 @@ regTab('xsec', 'Cross Section', () => {
       gearEl.append(xacc('t' + ti, 'Track ' + t.name, [h('button', {title: 'Move up', onclick: () => mv(-1)}, '↑'), h('button', {title: 'Move down', onclick: () => mv(1)}, '↓'), h('button', {title: 'Remove track', onclick: () => { tr.splice(ti, 1); T.invalidate(); T.syncGear(); }}, '×')], ...body));
     });
     gearEl.append(h('button', {class: 'lnk', onclick: () => { tr.push(tk('Track ' + (tr.length + 1), 130, [cu(names.includes('GR') ? 'GR' : names[0], 'Gamma Ray', '#3fb950', 0, 150)])); T.open['t' + (tr.length - 1)] = true; T.invalidate(); T.syncGear(); }}, '+ Add track'),
-      h('div', {class: 'sm muted', style: 'margin-top:8px'}, 'Cross section edits apply to this plot. Use the Well Log tab for the single-well display. Auto ordering uses the well map positions: Serpentine sweeps rows west to east and back, Greedy goes to the nearest unused well, Christofides shortens that route.')); };
+      h('button', {class: 'lnk', style: 'margin-left:10px', title: 'Throw away your changes to this plot and go back to the default tracks', onclick: () => { const all = xsSaved(); delete all[T.plot]; store.set(XS_KEY, all); T.tracks = null; T.tpl = null; T.invalidate(); T.syncGear(); toast('Reset \u201c' + T.plot + '\u201d to the default tracks.'); }}, 'Reset this plot'),
+      h('div', {class: 'sm muted', style: 'margin-top:8px'}, 'Changes you make to the tracks are saved automatically for this plot. Use the Well Log tab for the single-well display. Auto ordering uses the well map positions: Serpentine sweeps rows west to east and back, Greedy goes to the nearest unused well, Christofides shortens that route.')); };
   T.reset = () => { T.win = null; T.tracks = null; T.flat = 'None'; };
   bus.on('project', () => { T.win = null; T.flat = 'None'; }); onData('xsec', ['rows', 'sel', 'checked', 'curves', 'theme', 'win', 'xsec', 'done', 'project']); withResize(T, sc); T.el = el; return T;
 });
