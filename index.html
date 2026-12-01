@@ -2076,6 +2076,7 @@ function renderWS(){
       win.tabs.forEach((id, i) => tabs.append(h('div', {class: 'wtab' + (i === win.act ? ' act' : ''), onclick: () => { win.act = i; saveLay(); renderWS(); }}, TABDEF[id].title)));
       tabs.append(h('div', {class: 'sp'}));
       const act = win.tabs[win.act], at = act ? getTab(act) : null;
+      if (at && at.refresh){ const rb = h('button', {class: 'iconbtn', title: at.refreshTitle || 'Refresh', onclick: () => at.refresh()}, svgi('M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7')); tabs.append(rb); }
       if (at && at.gear){ const gb = h('button', {class: 'iconbtn', title: 'Settings', onclick: () => { at.gearOpen = !at.gearOpen; at.syncGear(); gb.classList.toggle('on', !!at.gearOpen); }}, svgi('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12l2-1-2-4-2 1-2-1-1-2h-4l-1 2-2 1-2-1-2 4 2 1v2l-2 1 2 4 2-1 2 1 1 2h4l1-2 2-1 2 1 2-4-2-1z')); if (at.gearOpen) gb.classList.add('on'); tabs.append(gb); }
       tabs.append(h('button', {class: 'iconbtn', title: 'Window menu', onclick: e => winMenu(e, ci, wi)}, svgi('M4 6h16M4 12h16M4 18h16')));
       we.append(tabs, body);
@@ -2452,7 +2453,7 @@ function kmPerUnit(){ const w = wellsArr().filter(a => Number.isFinite(a.lat) &&
 const inPoly = (pt, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){ const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
 
 regTab('map', 'Map', () => {
-  const T = {tool: 'select', view: null, g: null, gk: '', pend: null, open: {pm: true, ro: false, xs: false, op: false}, gearOpen: false, xsec: []}, M = () => A.map, saveM = () => store.set('ps-map', A.map);
+  const T = {hold: true, tool: 'select', view: null, g: null, gk: '', pend: null, open: {pm: true, ro: false, xs: false, op: false}, gearOpen: false, xsec: []}, M = () => A.map, saveM = () => store.set('ps-map', A.map);
   const el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), wrap = h('div', {class: 'mapwrap', style: 'display:flex'}), mp = h('div', {style: 'position:relative;flex:1;min-width:0;min-height:0'}), cv = h('canvas'), status = h('div', {class: 'status'}, ' '), tools = h('div', {class: 'tools'}), hint = h('div', {class: 'hint', style: 'display:none'}), gearEl = h('div', {class: 'gear', style: 'display:none'});
   const fsBtn = h('button', {title: 'Full screen', class: 'iconbtn', style: 'position:absolute;top:8px;left:52px;z-index:6', onclick: () => { if (document.fullscreenElement) document.exitFullscreen(); else if (wrap.requestFullscreen) wrap.requestFullscreen(); }}, svgi('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'));
   mp.append(cv, tools, hint, fsBtn); wrap.append(mp, gearEl); el.append(wrap, status); T.gear = true; T.gearOpen = false;
@@ -2473,6 +2474,7 @@ regTab('map', 'Map', () => {
   function gridExt(){ const b = projExtent(.04); if (!T.view) return b; const v = viewBounds(), cx = (v[0] + v[1]) / 2, cy = (v[2] + v[3]) / 2, hw = (v[1] - v[0]) / 2 * 1.3, hh = (v[3] - v[2]) / 2 * 1.3; return [Math.min(b[0], cx - hw), Math.max(b[1], cx + hw), Math.min(b[2], cy - hh), Math.max(b[3], cy + hh)]; }
   const covers = (e, v) => e[0] <= v[0] && e[1] >= v[1] && e[2] <= v[2] && e[3] >= v[3];
   function grid(){
+    if (T.hold){ T.g = null; T.gk = ''; return null; }   // after a project loads the property map is not built until Refresh is clicked (saves memory)
     const m = M(); if (!m.show) return null; const pts = wellPoints().filter(p => Number.isFinite(p.v)); if (pts.length < 3) return null;
     const key = [A.prop, A.zone, m.method, m.method === 'auto' ? 0 : m.pixels, A.dataVer, m.crop, m.rmode, m.pct, m.flagqc].join('|'); if (T.gk === key && T.g && (!T.view || covers(T.g.ext, viewBounds()))) return T.g;
     const ext = gridExt(), n = m.method === 'auto' ? 140 : m.pixels, xs = pts.map(p => p.x), ys = pts.map(p => p.y), vs = pts.map(p => p.v); let v;
@@ -2542,7 +2544,7 @@ regTab('map', 'Map', () => {
       T.gsess = {type, token: j.session}; T.tiles = new Map(); T.tileErr = 0; T.tileOk = 0; toast('Google Maps connected.'); T.invalidate(); } catch (e){ toast('Google Maps: ' + (e.message || 'could not connect. The preview may block outside servers.')); }
   }
   T.draw = () => {
-    if (!P()) return; const {g, w, h: H} = setupCanvas(cv); g.clearRect(0, 0, w, H); if (!T.view) fit(); const m = M(), G = grid();
+    if (!P()) return; const {g, w, h: H} = setupCanvas(cv); g.clearRect(0, 0, w, H); if (!T.view) fit(); const m = M(), G = grid(); if (T.hold && m.show){ g.save(); g.fillStyle = css('--muted'); g.font = '12px system-ui'; g.textAlign = 'left'; g.fillText('Property map not generated yet. Click the refresh button in the tab bar to build it.', 12, H - 12); g.restore(); }
     // base map: blank or lat/lon-free reference grid
     if (m.base === 'grid'){ g.strokeStyle = css('--line'); g.globalAlpha = .5; g.lineWidth = 1; const step = 50; g.beginPath(); for (let x = (T.view.ox % step); x < w; x += step){ g.moveTo(x, 0); g.lineTo(x, H); } for (let y = (T.view.oy % step); y < H; y += step){ g.moveTo(0, y); g.lineTo(w, y); } g.stroke(); g.globalAlpha = 1; }
     if (BASES[m.base]){ drawTiles(g, w, H); if (m.muted){ g.save(); g.globalAlpha = .55; g.fillStyle = css('--panel'); g.fillRect(0, 0, w, H); g.restore(); } }
@@ -2588,8 +2590,8 @@ regTab('map', 'Map', () => {
   const gridAt = (G, c) => { const [x0, x1, y0, y1] = G.ext, n = G.n, j = Math.round((c[0] - x0) / (x1 - x0) * (n - 1)), i = Math.round((y1 - c[1]) / (y1 - y0) * (n - 1)); return j < 0 || i < 0 || j >= n || i >= n ? NaN : G.v[i * n + j]; };
   // ---- settings panel
   function acc(key, title, ...kids){ return h('div', {class: 'acc'}, h('div', {class: 'ah', onclick: () => { T.open[key] = !T.open[key]; T.syncGear(); }}, (T.open[key] ? '▾ ' : '▸ ') + title), T.open[key] ? h('div', {class: 'ab'}, kids) : null); }
-  const fr = (l, n) => h('div', {class: 'fr'}, h('span', {}, l), n), chk = (l, k, extra) => h('label', {class: 'sm', style: 'display:flex;gap:6px;align-items:center;margin:3px 0'}, h('input', {type: 'checkbox', checked: M()[k], onchange: e => { M()[k] = e.target.checked; saveM(); T.gk = ''; if (extra) extra(); T.invalidate(); T.syncGear(); }}), l);
-  const setM = (k, v) => { M()[k] = v; saveM(); T.gk = ''; T.invalidate(); T.syncGear(); };
+  const fr = (l, n) => h('div', {class: 'fr'}, h('span', {}, l), n), chk = (l, k, extra) => h('label', {class: 'sm', style: 'display:flex;gap:6px;align-items:center;margin:3px 0'}, h('input', {type: 'checkbox', checked: M()[k], onchange: e => { M()[k] = e.target.checked; saveM(); T.hold = false; T.gk = ''; if (extra) extra(); T.invalidate(); T.syncGear(); }}), l);
+  const setM = (k, v) => { M()[k] = v; saveM(); T.hold = false; T.gk = ''; T.invalidate(); T.syncGear(); };
   T.open = {pm: true, ro: true, xs: true, op: true};
   const hdr = (key, title, ...kids) => h('div', {style: 'border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:0 0 8px'}, h('div', {style: 'font-weight:700;color:var(--accent);cursor:pointer;margin-bottom:4px', onclick: () => { T.open[key] = !T.open[key]; T.syncGear(); }}, (T.open[key] ? '▾ ' : '▸ ') + title), ...(T.open[key] ? kids : []));
   const full = el => { el.style.width = '100%'; el.style.boxSizing = 'border-box'; el.style.marginBottom = '4px'; return el; };
@@ -2601,10 +2603,10 @@ regTab('map', 'Map', () => {
     const chipOn = k => m.layers[k] !== false, chipOk = k => k === 'labels' && m.base === 'carto', chip = (k, l) => h('button', {class: 'chip2', disabled: !chipOk(k), title: chipOk(k) ? 'Show or hide this layer' : 'This layer switch works with the CARTO map (labels). The other maps draw all their layers.', style: 'margin:2px;border-radius:12px;' + (chipOn(k) ? 'background:var(--accent);color:#fff;' : '') + (chipOk(k) ? '' : 'opacity:.55'), onclick: () => { m.layers[k] = !chipOn(k); setM('layers', m.layers); }}, l);
     const num = (v, on, o = {}) => h('input', Object.assign({type: 'number', value: v, style: 'width:70px', onchange: e => on(e.target.value)}, o));
     gearEl.append(h('div', {style: 'display:flex;justify-content:flex-end'}, h('button', {title: 'Hide the settings', onclick: () => { T.gearOpen = false; T.syncGear(); }}, '»')),
-      hdr('pm', 'Property Map', chk('Show property map', 'show'), full(propSel(A.prop, v => { A.prop = v; T.gk = ''; bus.emit('rows'); })), full(zoneSel(A.zone, v => { A.zone = v; T.gk = ''; bus.emit('rows'); })),
+      hdr('pm', 'Property Map', chk('Show property map', 'show'), full(propSel(A.prop, v => { A.prop = v; T.hold = false; T.gk = ''; bus.emit('rows'); })), full(zoneSel(A.zone, v => { A.zone = v; T.hold = false; T.gk = ''; bus.emit('rows'); })),
         h('div', {style: 'display:flex;gap:8px;align-items:center;margin:4px 0'}, h('span', {class: 'sm'}, 'Method'), sel(GRID_METHODS, GRID_METHODS.some(x => x[0] === m.method) ? m.method : 'idw', v => setM('method', v), {style: 'flex:1'})),
         h('div', {style: 'display:flex;gap:8px;align-items:center;margin:4px 0'}, h('span', {class: 'sm'}, 'Pixels'), num(m.method === 'auto' ? '' : m.pixels, v => setM('pixels', Math.max(30, Math.min(256, +v || 100))), {disabled: m.method === 'auto', placeholder: 'auto', min: 30, max: 256, step: 10, style: 'width:90px'})),
-        h('button', {onclick: () => { T.gk = ''; T.invalidate(); }}, 'Refresh')),
+        h('button', {onclick: () => { T.hold = false; T.gk = ''; T.invalidate(); }}, 'Refresh')),
       hdr('ro', 'Property Render Options', radio('rmode', m.rmode, [['percentile', 'Percentile'], ['minmax', 'Min/Max']], v => setM('rmode', v)),
         h('div', {style: 'display:flex;gap:8px;align-items:center;margin:4px 0'}, h('span', {class: 'sm'}, 'Percentile:'), num(m.pct, v => setM('pct', Math.max(50, Math.min(100, +v || 98))), {disabled: m.rmode !== 'percentile', min: 50, max: 100, step: 1})), bar,
         h('div', {style: 'display:flex;gap:8px;align-items:center;margin:4px 0'}, h('span', {class: 'sm'}, 'Opacity:'), num(m.opacity, v => { m.opacity = Math.max(.1, Math.min(1, +v || .6)); saveM(); T.invalidate(); T.syncGear(); }, {min: .1, max: 1, step: .05}), chk('Invert polarity', 'invert')),
@@ -2643,9 +2645,10 @@ regTab('map', 'Map', () => {
   cv.addEventListener('contextmenu', e => { e.preventDefault(); const [mx, my] = pos(e); const i = A.notes.findIndex(n => Math.hypot(X(n.x) + 6 - mx, Y(n.y) - 12 - my) < 22); if (i >= 0){ A.notes.splice(i, 1); T.invalidate(); toast('Note removed.'); } });
   function finishX(){ const apis = T.pend; T.pend = null; A.sections.length < 20; setTool('select'); setChecked(new Set(apis), apis); const xt = getTab('xsec'); xt.mode = 'manual'; focusTab('xsec'); bus.emit('checked'); }
   addEventListener('keydown', e => { if (!T.visible || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) return; if (e.key === 'Escape' && T.tool !== 'select') setTool('select'); if (e.key === 'Enter' && T.tool === 'xsec' && T.pend && T.pend.length > 1) finishX(); });
-  T.reset = () => { T.view = null; T.gk = ''; T.meas = null; T.pend = null; };
+  T.refresh = () => { T.hold = false; T.gk = ''; T.invalidate(); }; T.refreshTitle = 'Refresh the map (builds the property map now)';
+  T.reset = () => { T.hold = true; T.g = null; T.view = null; T.gk = ''; T.meas = null; T.pend = null; };
   T.resize = () => T.invalidate();
-  bus.on('project', () => { T.view = null; T.gk = ''; T.invalidate(); }); onData('map', ['rows', 'sel', 'checked', 'theme', 'xsec', 'done', 'type']); bus.on('rows', () => { T.syncGearSoft && 0; });
+  bus.on('project', () => { T.hold = true; T.g = null; T.view = null; T.gk = ''; T.invalidate(); }); onData('map', ['rows', 'sel', 'checked', 'theme', 'xsec', 'done', 'type']); bus.on('rows', () => { T.syncGearSoft && 0; });
   withResize(T, mp); drawTools(); T.el = el; return T;
 });
 
@@ -2983,7 +2986,8 @@ regTab('xsec', 'Cross Section', () => {
       h('button', {class: 'xg', title: 'Save the cross section as a PNG image', onclick: () => { try { const a = h('a', {href: cv.toDataURL('image/png'), download: 'cross-section.png'}); document.body.append(a); a.click(); a.remove(); } catch (e) { toast('Could not save the image.'); } }}, svgi('M4 8h3l2-3h6l2 3h3v11H4z M12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z')));
   }
   T.draw = () => {
-    drawBar(); persistXT(); const apis = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW, n = Math.max(1, apis.length), titleH = T.title === 'None' || (T.title === 'Default') ? 0 : 22, pix = Math.max(10, +T.pix || 50), gaps = [];
+    drawBar(); persistXT(); const apisAll = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW,
+      maxCols = Math.max(4, Math.floor(6000 / (colW + 10))), apis = apisAll.slice(0, maxCols), n = Math.max(1, apis.length), titleH = T.title === 'None' || (T.title === 'Default') ? 0 : 22, pix = Math.max(10, +T.pix || 50), gaps = [];
     { const ds = []; for (let i = 0; i < apis.length - 1; i++){ const p = wellOf(apis[i]), q = wellOf(apis[i + 1]); ds.push(p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0); } const avg = ds.reduce((s, d) => s + d, 0) / (ds.length || 1) || 1; for (const d of ds) gaps.push(T.spacing === 'variable' ? Math.max(24, Math.min(320, d / avg * pix)) : pix); }
     const X0 = []; { let cx = 8; for (let i = 0; i < apis.length; i++){ X0.push(cx); cx += colW + (gaps[i] || 0); } } const W0 = (X0.length ? X0[X0.length - 1] + colW : 0) + 8;
     cv.style.width = Math.max(W0, r.width - 2) + 'px'; cv.style.height = Math.max(100, r.height - 2) + 'px'; const {g, w: W, h: H} = setupCanvas(cv); g.clearRect(0, 0, W, H);
@@ -3002,7 +3006,7 @@ regTab('xsec', 'Cross Section', () => {
         if (T.topsLbl === 'between' && xb - xa > 30){ const ya = a.ymd(md), yb = b.ymd(m2), ang = Math.atan2(yb - ya, xb - xa); g.save(); g.translate(xa + 3, ya - 3); g.rotate(ang); g.font = '600 12px system-ui'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.lineWidth = 4; g.strokeStyle = css('--halo'); g.lineJoin = 'round'; g.strokeText(name, 0, 0); g.fillStyle = css('--text'); g.fillText(name, 0, 0); g.restore(); } }
       g.restore(); }
     T.cols = cols; T.hdr = hdr; T.colW = colW; T.by0 = by0; T.by1 = by1; T.cwin = win;
-    status.textContent = apis.length + ' wells' + (T.flat === 'None' ? ', depth ' + A.depthMode : ', flattened on ' + flatLbl()) + '. Wheel zooms depth, drag moves it, Shift+wheel scrolls sideways, click a well header to make it active.';
+    status.textContent = (apisAll.length > apis.length ? 'Showing the first ' + apis.length + ' of ' + apisAll.length + ' wells (a very wide plot can crash the browser). Use Checked wells or a saved cross section for the rest. ' : '') + apis.length + ' wells' + (T.flat === 'None' ? ', depth ' + A.depthMode : ', flattened on ' + flatLbl()) + '. Wheel zooms depth, drag moves it, Shift+wheel scrolls sideways, click a well header to make it active.';
   };
   cv.addEventListener('wheel', e => { if (e.shiftKey) return; const win = getWin(); if (!win) return; e.preventDefault(); const r = cv.getBoundingClientRect(), fr = Math.max(0, Math.min(1, (e.clientY - r.top - T.hdr) / (r.height - T.hdr))); zoomWin(win, Math.pow(1.0017, e.deltaY), fr); if (usesLog()) bus.emit('win'); T.invalidate(); }, {passive: false});
   const xTop = (e) => { if (!T.cols || e.clientY - cv.getBoundingClientRect().top <= T.hdr + 1) return null; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; for (const c of T.cols){ if (!c.ymd || mx < c.x0 || mx > c.x0 + T.colW) continue; const nm = topHitAt(c.w, c.ymd, my); if (nm) return {c, name: nm}; } return null; };
@@ -3457,7 +3461,7 @@ function pjUnpack(buf){
   const cache = new Map(), dec = v => {
     if (v == null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map(dec);
-    if (v.$t){ if (cache.has(v.o)) return cache.get(v.o); const bytes = v.$t === 'f64' ? 8 : 4, raw = buf.slice(base + v.o, base + v.o + v.n * bytes), a = v.$t === 'f64' ? new Float64Array(raw) : new Float32Array(raw); const r = v.$t === 'f64' ? a : Float64Array.from(a); cache.set(v.o, r); return r; }
+    if (v.$t){ if (cache.has(v.o)) return cache.get(v.o); const bytes = v.$t === 'f64' ? 8 : 4, raw = buf.slice(base + v.o, base + v.o + v.n * bytes), a = v.$t === 'f64' ? new Float64Array(raw) : new Float32Array(raw); cache.set(v.o, a); return a; }
     if (v.$map) return new Map(v.$map.map(([k, x]) => [k, dec(x)]));
     if (v.$set) return new Set(v.$set);
     const out = {}; for (const k of Object.keys(v)) out[k] = dec(v[k]); return out;
@@ -3673,10 +3677,13 @@ function pbar(){ const fill = h('div'), msg = h('div', {class: 'sm muted', style
 function dbChip(){ const c = $('modelchip'); if (!c || !A.db || !A.db.db || !A.db.basinId) return false; try { store.set('ps-lastdb', {name: A.db.db.name, basinId: A.db.basinId, modelId: A.db.modelId}); } catch (e) {} const b = A.db.db.cat.basins[A.db.basinId], m = A.db.modelId && b && b.models[A.db.modelId];
   c.innerHTML = ''; c.append(h('b', {style: 'color:var(--accent);margin-right:6px'}, 'Basin'), (b ? b.name : '') + (m ? ' ▸ ' + m.name : '') + (A.db.db.dirty ? ' *' : '')); c.title = 'Open the database manager'; return true; }
 
+const DB_MEM_LIMIT_MB = 1400;
+const dbEstMB = (b, apis) => (apis || Object.keys(b.wells)).reduce((s, a) => { const e = b.wells[a]; return e && !e.headerOnly ? s + (e.n || 0) * Math.max(1, (e.cv || []).length) * 4 / 1048576 : s; }, 0);
 async function dbOpenBasin(basinId, opts){
   opts = opts || {}; const D = A.db.db, b = D.cat.basins[basinId], pr = opts.prog || (() => {});
   let apis = Object.keys(b.wells); if (opts.useFilter){ const keep = new Set(filtMatches(D.stubs(basinId)).map(w => w.api)); apis = apis.filter(a => keep.has(a)); }
   if (!apis.length) throw new Error('No wells in this basin match.');
+  { const est = dbEstMB(b, apis); if (!opts.force && est > DB_MEM_LIMIT_MB) throw new Error('These ' + apis.length + ' wells need about ' + Math.round(est) + ' MB of memory for their logs alone, more than a browser tab can safely hold (the app would run out of memory). Tick \u201conly wells matching the Filters box\u201d (Required logs, a well set, formation or lateral length) to open a smaller group, then open the next group when you are done.'); }
   const wells = await D.loadWells(basinId, apis, pr), pts = await D.loadPoints(basinId);
   const order = new Map(); for (const w of wells.values()) for (const [t, d] of Object.entries(w.tops || {})){ (order.get(t) || order.set(t, []).get(t)).push(d); }
   const med = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }, forms = [...order.entries()].map(([t, d]) => [t, med(d)]).sort((x, y) => x[1] - y[1]).map(e => e[0]);
@@ -3721,7 +3728,7 @@ function databaseDialog(){
       const upd = () => { cnt.textContent = useF.checked ? filtMatches(D.stubs(b.id)).length + ' of ' + ws.length + ' wells match the Filters box' : ''; }; useF.onchange = upd;
       body.append(h('div', {style: 'border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px' + (act ? ';border-color:var(--accent)' : '')},
         h('div', {style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap'}, h('b', {style: 'flex:1'}, b.name + (act ? '  (open)' : '')),
-          h('span', {class: 'sm muted'}, ws.length + ' wells, ' + ws.filter(w => !w.headerOnly).length + ' with logs, ' + ws.filter(w => w.core).length + ' with core, ' + mods.length + ' model' + (mods.length === 1 ? '' : 's'))),
+          h('span', {class: 'sm muted'}, ws.length + ' wells, ' + ws.filter(w => !w.headerOnly).length + ' with logs, ' + ws.filter(w => w.core).length + ' with core, ~' + Math.round(dbEstMB(b)) + ' MB of logs, ' + mods.length + ' model' + (mods.length === 1 ? '' : 's'))),
         h('div', {style: 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center'},
           h('button', {class: 'primary', onclick: () => run(async () => { const n = await dbOpenBasin(b.id, {useFilter: useF.checked, prog: cb}); dlg.close(); toast('Opened ' + b.name + ' with ' + n + ' wells.'); }, null)}, 'Open basin'),
           h('label', {class: 'sm', style: 'display:flex;gap:4px;align-items:center'}, useF, 'only wells matching the Filters box'), cnt,
