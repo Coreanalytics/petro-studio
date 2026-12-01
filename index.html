@@ -3683,7 +3683,14 @@ async function dbOpenBasin(basinId, opts){
   opts = opts || {}; const D = A.db.db, b = D.cat.basins[basinId], pr = opts.prog || (() => {});
   let apis = Object.keys(b.wells); if (opts.useFilter){ const keep = new Set(filtMatches(D.stubs(basinId)).map(w => w.api)); apis = apis.filter(a => keep.has(a)); }
   if (!apis.length) throw new Error('No wells in this basin match.');
-  { const est = dbEstMB(b, apis); if (!opts.force && est > DB_MEM_LIMIT_MB) throw new Error('These ' + apis.length + ' wells need about ' + Math.round(est) + ' MB of memory for their logs alone, more than a browser tab can safely hold (the app would run out of memory). Tick \u201conly wells matching the Filters box\u201d (Required logs, a well set, formation or lateral length) to open a smaller group, then open the next group when you are done.'); }
+  { const est = dbEstMB(b, apis);
+    if (!opts.force && est > DB_MEM_LIMIT_MB){
+      const fit = []; let acc = 0; for (const a of apis){ const m = dbEstMB(b, [a]); if (acc + m > DB_MEM_LIMIT_MB * .85 && fit.length) break; fit.push(a); acc += m; }
+      const choice = await new Promise(res => { let done = false; const fin = v => { if (!done){ done = true; res(v); } };
+        const dg = dialog('This basin is very large', h('div', {}, h('div', {}, apis.length + ' wells need about ' + Math.round(est) + ' MB of memory for their logs. A browser tab may run out of memory and crash.'), h('div', {class: 'sm muted', style: 'margin-top:8px'}, 'Open the first ' + fit.length + ' wells (about ' + Math.round(acc) + ' MB) and load the rest later, or open everything and risk a crash. You can also cancel and tick \u201conly wells matching the Filters box\u201d to choose a group yourself.')),
+          [{label: 'Open the first ' + fit.length + ' wells', primary: true, run: close => { close(); fin('fit'); }}, {label: 'Open all ' + apis.length + ' anyway', run: close => { close(); fin('all'); }}, {label: 'Cancel', run: close => { close(); fin(null); }}]); new MutationObserver((_, o) => { if (!dg.card.isConnected){ o.disconnect(); fin(null); } }).observe(document.body, {childList: true}); });
+      if (!choice) throw Object.assign(new Error('Open cancelled.'), {name: 'AbortError'});
+      if (choice === 'fit') apis = fit; } }
   const wells = await D.loadWells(basinId, apis, pr), pts = await D.loadPoints(basinId);
   const order = new Map(); for (const w of wells.values()) for (const [t, d] of Object.entries(w.tops || {})){ (order.get(t) || order.set(t, []).get(t)).push(d); }
   const med = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }, forms = [...order.entries()].map(([t, d]) => [t, med(d)]).sort((x, y) => x[1] - y[1]).map(e => e[0]);
