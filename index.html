@@ -2297,6 +2297,18 @@ regTab('params', 'CPI Params', () => {
       h('label', {class: 'sm muted', style: 'display:flex;gap:6px;align-items:center'}, h('input', {type: 'checkbox', checked: T.toChecked, disabled: !n, onchange: e => { T.toChecked = e.target.checked; }}), 'Apply to the ' + n + ' checked well' + (n === 1 ? '' : 's') + ' instead (pick them on the map or the Well List)'),
       h('div', {class: 'sm muted', style: 'margin-top:4px'}, 'A value set for a well and zone beats a well value, then a zone value, then the default for all wells.'));
   }
+  // One row per loaded data set (logs, headers, tops, core) with the number of wells and a button that downloads a CSV of just those API numbers.
+  function datasetChips(){
+    const all = allWells(), core = typeof coreGather === 'function' ? coreGather() : {dbs: []}, coreWells = new Set(); for (const d of core.dbs) for (const r of d.rows) coreWells.add(r.w.api);
+    const sets = [
+      ['Logs database', 'logs', all.filter(w => !w.headerOnly && (w.curves.GR || w.curves.RESD || Object.keys(w.curves || {}).length)).map(w => w.api), ' wells with logs'],
+      ['Headers database', 'headers', all.filter(w => Number.isFinite(w.lat) && Number.isFinite(w.lon) || Object.keys(w.meta || {}).length || Object.values(w.hdr || {}).some(Boolean)).map(w => w.api), ' wells with headers'],
+      ['Tops database', 'tops', all.filter(w => Object.keys(w.tops || {}).length).map(w => w.api), ' wells with tops'],
+      ['Core database', 'core', [...coreWells], ' core wells']];
+    return sets.map(([title, key, apis, tail]) => h('div', {class: 'chip'}, h('span', {}, title), h('span', {class: 'muted sm', style: 'margin-left:auto'}, apis.length + tail + (key === 'tops' ? ', ' + forms0().length + ' formations' : '') + (key === 'core' ? ', ' + core.dbs.length + ' data set' + (core.dbs.length === 1 ? '' : 's') : '')),
+      h('button', {class: 'sm', title: 'Download a CSV of the API numbers in this data set', disabled: !apis.length, style: 'margin-left:8px', onclick: () => { lasDownload((P().name || 'project').replace(/[^\w.-]+/g, '_') + '_' + key + '_api_numbers.csv', ['API', ...apis.map(a => /[",\n]/.test(a) ? '"' + String(a).replace(/"/g, '""') + '"' : a)].join('\r\n')); }}, 'API CSV')));
+  }
+  const forms0 = () => [...new Set(wellsArr().flatMap(w => Object.keys(w.tops)))];
   async function setupPage(){
     const p = P(), forms = [...new Set(wellsArr().flatMap(w => Object.keys(w.tops)))], zs = p.zones;
     const zrow = (z, i) => h('div', {style: 'display:grid;grid-template-columns:1fr 1fr 1fr 20px;gap:4px;margin:4px 0'},
@@ -2308,8 +2320,7 @@ regTab('params', 'CPI Params', () => {
     return h('div', {},
       h('div', {class: 'sect'}, '▾ Database'),
       h('div', {class: 'chip'}, h('span', {}, p.name), h('span', {class: 'muted sm'}, wellsArr().length + ' wells')),
-      h('div', {class: 'chip'}, h('span', {}, 'Logs database'), h('span', {class: 'muted sm'}, nLas + ' wells with logs')),
-      h('div', {class: 'chip'}, h('span', {}, 'Tops database'), h('span', {class: 'muted sm'}, forms.length + ' formations')),
+      ...datasetChips(),
       h('div', {style: 'padding:2px 10px'}, h('div', {class: 'sm muted'}, 'Type well (also in the top bar)'), keySel),
       h('div', {style: 'padding:8px 10px;display:flex;gap:6px;flex-wrap:wrap'}, h('button', {class: 'primary', onclick: () => $('importm').classList.add('on')}, 'Import wells…'), h('button', {onclick: () => dataDialog('tops')}, 'Load tops…'), h('button', {onclick: () => dataDialog('headers')}, 'Load headers…'), h('button', {onclick: () => { store.set('ps-nodemo', false); PS.reset(); reinit(); toast('Demo wells restored.'); }}, 'Restore demo'), h('button', {title: 'Empty the project of the demo wells and stop loading them when the app opens', onclick: () => removeDemoData()}, 'Remove demo wells')),
       h('div', {class: 'sect'}, '▾ Zones'), h('div', {style: 'padding:6px 10px'}, h('div', {class: 'sm muted'}, 'The order of zones and how each starts and ends is set on the Strat Column tab. ' + p.zones.length + ' zone' + (p.zones.length === 1 ? '' : 's') + ' now: ' + p.zones.map(z => z.name).join(', ') + '.'), h('button', {style: 'margin-top:6px', onclick: () => focusTab('strat')}, 'Open Strat Column')),
