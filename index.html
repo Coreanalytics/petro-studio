@@ -2957,7 +2957,9 @@ regTab('xsec', 'Cross Section', () => {
   T.current = () => xsecWells(T.mode, T.order);
   const usesLog = () => T.flat === 'None' && A.sync;
   const getWin = () => usesLog() ? A.win : T.win;
-  const offOf = w => T.flat === 'None' ? depthOff(w) : ((Number.isFinite(w.tops[T.flat]) ? w.tops[T.flat] : NaN) + depthOff(w) * 0);
+  const flatDepthOf = w => { const v = (T.flatDepths || {})[w.api]; return Number.isFinite(v) ? v : (Number.isFinite(T.flatDepth) ? T.flatDepth : NaN); };
+  const flatLbl = () => T.flat === '@depth' ? 'depth ' + (Number.isFinite(T.flatDepth) ? T.flatDepth : 'per well') : 'top ' + T.flat;
+  const offOf = w => T.flat === 'None' ? depthOff(w) : T.flat === '@depth' ? flatDepthOf(w) : ((Number.isFinite(w.tops[T.flat]) ? w.tops[T.flat] : NaN) + depthOff(w) * 0);
   const trk = () => T.tracks || (T.tracks = (XTL[T.plot] || XTL['Correlation Section'])());
   function ensure(apis){ let win = getWin(); if (!win || !(win.bot > win.top)){ const f = T.flat === 'None' ? fitWin(apis, {off: depthOff2}) : (() => { let lo = Infinity, hi = -Infinity; for (const a of apis){ const w = wellOf(a), o = offOf(w); if (!Number.isFinite(o)) continue; lo = Math.min(lo, w.depth[0] - o); hi = Math.max(hi, w.depth[w.depth.length - 1] - o); } return Number.isFinite(lo) ? {top: Math.max(lo, -400), bot: Math.min(hi, 900)} : {top: -200, bot: 600}; })();
       if (usesLog()) A.win = f; else T.win = f; } return getWin(); }
@@ -2967,12 +2969,12 @@ regTab('xsec', 'Cross Section', () => {
   const modeOpts = () => [['all', 'All wells'], ['checked', 'Checked wells'], ['manual', 'Manual order'], ...(A.sections || []).map(s => ['sec:' + s.name, 'Active: ' + s.name])];
   function drawBar(){
     bar.innerHTML = ''; bar.style.cssText = 'display:flex;gap:8px;align-items:flex-end;justify-content:flex-end;flex-wrap:wrap;padding:8px 8px 4px';
-    const flats = [['None', 'None'], ...[...new Set(wellsArr().flatMap(w => Object.keys(w.tops)))].map(k => [k, k])];
+    const flats = [['None', 'None'], ['@depth', 'Depth…'], ...[...new Set(wellsArr().flatMap(w => Object.keys(w.tops)))].map(k => [k, k])];
     if (['serp', 'greedy', 'chris'].includes(T.mode)){ T.order = T.mode; T.mode = 'checked'; }
     bar.append(field('Cross section', sel(modeOpts(), T.mode, v => { T.mode = v; if (v === 'all' || v.startsWith('sec:')) xsecSelect(v, T.order); bus.emit('xsec'); T.invalidate(); drawBar(); }), h('button', {class: 'xg', title: 'Build, name and save a cross section by well', onclick: () => sectionDialog(T)}, svgi('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12l2-1-2-4-2 1-2-1-1-2h-4l-1 2-2 1-2-1-2 4 2 1v2l-2 1 2 4 2-1 2 1 1 2h4l1-2 2-1 2 1 2-4-2-1z'))),
       ...(['all', 'checked'].includes(T.mode) ? [field('Order wells by', sel([['serp', 'Serpentine'], ['greedy', 'Greedy'], ['chris', 'Christofides']], T.order, v => { T.order = v; if (T.mode === 'all') xsecSelect('all', v); bus.emit('xsec'); T.invalidate(); }))] : []),
       field('Plot', sel(Object.keys(XTL), T.plot, v => { T.plot = v; T.tracks = null; T.syncGear(); T.invalidate(); })),
-      field('Flatten on', sel(flats, T.flat, v => { T.flat = v; T.win = null; T.invalidate(); }), h('button', {class: 'xg', title: 'Fit the depth window', onclick: () => { A.win = null; T.win = null; T.invalidate(); }}, '↻')),
+      field('Flatten on', sel(flats, T.flat, v => { T.flat = v; T.win = null; T.invalidate(); }), ...(T.flat === '@depth' ? [h('input', {type: 'number', step: 'any', placeholder: 'depth', title: 'Depth to flatten on. Applies to every well without its own flatten depth. Right-click a well in the cross section to set its own.', value: Number.isFinite(T.flatDepth) ? T.flatDepth : '', style: 'width:84px', onchange: e => { const v = parseFloat(e.target.value); T.flatDepth = Number.isFinite(v) ? v : null; T.win = null; T.invalidate(); }})] : []), h('button', {class: 'xg', title: 'Fit the depth window', onclick: () => { A.win = null; T.win = null; T.invalidate(); }}, '↻')),
       field('Depth', sel(['MD', 'TVD', 'TVDSS'], A.depthMode, v => { A.depthMode = v; A.win = null; T.win = null; bus.emit('win'); T.invalidate(); })),
       h('button', {class: 'xg', title: 'Save the cross section as a PNG image', onclick: () => { try { const a = h('a', {href: cv.toDataURL('image/png'), download: 'cross-section.png'}); document.body.append(a); a.click(); a.remove(); } catch (e) { toast('Could not save the image.'); } }}, svgi('M4 8h3l2-3h6l2 3h3v11H4z M12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z')));
   }
@@ -2987,7 +2989,7 @@ regTab('xsec', 'Cross Section', () => {
     apis.forEach((a, i) => { const w = wellOf(a), x0 = X0[i], off = offOf(w); const nameY = 14 + titleH;
       g.fillStyle = css('--text'); g.font = '600 12px system-ui'; g.textAlign = 'center'; g.fillText(w.name.length > 26 ? w.name.slice(0, 25) + '…' : w.name, x0 + colW / 2, nameY); g.fillStyle = css('--muted'); g.font = '10.5px system-ui'; g.fillText(w.api + (i === apis.indexOf(A.sel) ? '' : ''), x0 + colW / 2, nameY + 13);
       if (a === A.sel){ g.strokeStyle = css('--copper'); g.lineWidth = 2; g.strokeRect(x0 - 2, 1, colW + 4, 40); }
-      if (!Number.isFinite(off)){ g.fillStyle = css('--warn'); g.font = '12px system-ui'; g.fillText('no ' + T.flat + ' top', x0 + colW / 2, by0 + 40); cols.push({api: a, x0, off: NaN}); return; }
+      if (!Number.isFinite(off)){ g.fillStyle = css('--warn'); g.font = '12px system-ui'; g.fillText((T.flat === '@depth' ? 'enter a flatten depth' : 'no ' + T.flat + ' top'), x0 + colW / 2, by0 + 40); cols.push({api: a, x0, off: NaN}); return; }
       const dt = TRACKS.depth(); dt.width = dW; const res = renderWell(g, w, [dt, ...tracks], {x0, hy: 44 + titleH, by0, by1, win, off, vgrid: T.vgrid, hgrid: T.hgrid, xaxes: T.xaxes, topLabels: T.topsLbl === 'well' || (T.topsLbl === 'between' && i === apis.length - 1), depthLabel: T.flat === 'None' ? A.depthMode : 'rel.', hotTop: T.hotApi === a ? T.hot : null}); cols.push({api: a, x0, off, ymd: res.ymd, w}); });
     // correlation between neighbours: lines at shared tops, zone shading between them
     for (let i = 0; i < cols.length - 1; i++){ const a = cols[i], b = cols[i + 1]; if (!a.ymd || !b.ymd) continue; const xa = a.x0 + colW, xb = b.x0; g.save(); g.beginPath(); g.rect(xa, by0, xb - xa, by1 - by0); g.clip();
@@ -2996,7 +2998,7 @@ regTab('xsec', 'Cross Section', () => {
         if (T.topsLbl === 'between' && xb - xa > 30){ const ya = a.ymd(md), yb = b.ymd(m2), ang = Math.atan2(yb - ya, xb - xa); g.save(); g.translate(xa + 3, ya - 3); g.rotate(ang); g.font = '600 12px system-ui'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.lineWidth = 4; g.strokeStyle = css('--halo'); g.lineJoin = 'round'; g.strokeText(name, 0, 0); g.fillStyle = css('--text'); g.fillText(name, 0, 0); g.restore(); } }
       g.restore(); }
     T.cols = cols; T.hdr = hdr; T.colW = colW; T.by0 = by0; T.by1 = by1; T.cwin = win;
-    status.textContent = apis.length + ' wells' + (T.flat === 'None' ? ', depth ' + A.depthMode : ', flattened on ' + T.flat) + '. Wheel zooms depth, drag moves it, Shift+wheel scrolls sideways, click a well header to make it active.';
+    status.textContent = apis.length + ' wells' + (T.flat === 'None' ? ', depth ' + A.depthMode : ', flattened on ' + flatLbl()) + '. Wheel zooms depth, drag moves it, Shift+wheel scrolls sideways, click a well header to make it active.';
   };
   cv.addEventListener('wheel', e => { if (e.shiftKey) return; const win = getWin(); if (!win) return; e.preventDefault(); const r = cv.getBoundingClientRect(), fr = Math.max(0, Math.min(1, (e.clientY - r.top - T.hdr) / (r.height - T.hdr))); zoomWin(win, Math.pow(1.0017, e.deltaY), fr); if (usesLog()) bus.emit('win'); T.invalidate(); }, {passive: false});
   const xTop = (e) => { if (!T.cols || e.clientY - cv.getBoundingClientRect().top <= T.hdr + 1) return null; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; for (const c of T.cols){ if (!c.ymd || mx < c.x0 || mx > c.x0 + T.colW) continue; const nm = topHitAt(c.w, c.ymd, my); if (nm) return {c, name: nm}; } return null; };
@@ -3005,6 +3007,28 @@ regTab('xsec', 'Cross Section', () => {
   cv.addEventListener('mousedown', e => { const th = xTop(e); if (th){ T.topDrag = {w: th.c.w, c: th.c, name: th.name}; T.hot = th.name; T.hotApi = th.c.api; return; } const win = getWin(); if (win) T.drag = {y: e.clientY, top: win.top, bot: win.bot, moved: false, x: e.clientX}; });
   addEventListener('mousemove', e => { if (T.topDrag){ const td = T.topDrag; setTop(td.w, td.name, xMd(e, td.c)); status.textContent = td.w.name + ': ' + td.name + ' ' + td.w.tops[td.name].toFixed(1) + ' ft. Release to place it, double-click it to restore.'; T.invalidate(); return; } const d = T.drag; if (!d) return; const win = getWin(); if (!win) return; const dy = (e.clientY - d.y) / (cv.clientHeight - T.hdr) * (win.bot - win.top); if (Math.abs(e.clientY - d.y) > 3) d.moved = true; win.top = d.top - dy; win.bot = d.bot - dy; if (usesLog()) bus.emit('win'); T.invalidate(); });
   addEventListener('mouseup', e => { if (T.topDrag){ const td = T.topDrag; T.topDrag = null; finishTop(td.w, td.name); T.invalidate(); return; } const d = T.drag; if (!d) return; T.drag = null; if (!d.moved && T.cols){ const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; if (my < T.hdr){ const c = T.cols.find(c => mx >= c.x0 && mx <= c.x0 + T.colW); if (c) setSel(c.api); } } });
+
+  // right-click: add a top from the strat column list (or a new one) at the clicked depth; flatten a well here
+  const closeMenu = () => { const m = document.getElementById('xsmenu'); if (m) m.remove(); };
+  addEventListener('mousedown', e => { if (!e.target.closest || !e.target.closest('#xsmenu')) closeMenu(); }); addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+  function addTopAt(w, name, md){ name = String(name || '').trim(); if (!name || !Number.isFinite(md)) return; setTop(w, name, md); finishTop(w, name); T.invalidate(); toast((name in (A.topOrig[w.api] || {}) && A.topOrig[w.api][name] !== undefined ? 'Moved ' : 'Added ') + name + ' at ' + md.toFixed(1) + ' in ' + w.name + '.'); }
+  cv.addEventListener('contextmenu', e => {
+    if (!T.cols) return; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; if (my <= T.hdr + 1) return;
+    const c = T.cols.find(c => mx >= c.x0 && mx <= c.x0 + T.colW && Number.isFinite(c.off)); if (!c) return; e.preventDefault(); closeMenu();
+    const w = c.w, md = xMd(e, c), hit = c.ymd ? topHitAt(w, c.ymd, my) : null, names = new Set(); for (const z of P().zones) for (const k of (z.tops || [])) names.add(k); for (const k of formationList()) names.add(k);
+    const own = hit && (A.topOrig[w.api] || {})[hit] === undefined && hit in (A.topEdits[w.api] || {});
+    const m = h('div', {id: 'xsmenu', class: 'ctxm', style: 'position:fixed;z-index:9999;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 16px #0006;padding:4px 0;min-width:190px;max-height:60vh;overflow:auto;font-size:12px;left:' + e.clientX + 'px;top:' + e.clientY + 'px'});
+    const item = (label, fn, o = {}) => h('div', {style: 'padding:5px 12px;cursor:pointer;white-space:nowrap;' + (o.mut ? 'color:var(--muted);cursor:default;font-size:11px' : '') + (o.bold ? 'font-weight:600' : ''), onmouseenter: ev => { if (!o.mut) ev.target.style.background = 'var(--hover, rgba(128,128,128,.2))'; }, onmouseleave: ev => ev.target.style.background = '', onclick: () => { if (o.mut) return; closeMenu(); fn(); }}, label);
+    m.append(item(w.name + ' at ' + md.toFixed(1), null, {mut: true}));
+    m.append(item('New top…', () => dialog('New top', h('div', {}, h('div', {class: 'sm muted', style: 'margin-bottom:6px'}, 'Adds the top to ' + w.name + ' at the depth below. It then appears in the Strat Column list.'), h('input', {id: 'ntname', placeholder: 'Top name', style: 'width:100%;margin-bottom:6px'}), h('input', {id: 'ntdepth', type: 'number', step: 'any', value: md.toFixed(1), style: 'width:100%'})), [{label: 'Add top', primary: true, run: close => { const nm = document.getElementById('ntname').value, d = parseFloat(document.getElementById('ntdepth').value); if (!nm.trim()) return toast('Enter a name for the top.'); close(); addTopAt(w, nm, d); }}]), {bold: true}));
+    if (own) m.append(item('Delete top “' + hit + '” from ' + w.name, () => { const o = A.topOrig[w.api], ed = A.topEdits[w.api]; delete w.tops[hit]; delete o[hit]; delete ed[hit]; if (!Object.keys(ed).length) delete A.topEdits[w.api]; store.set('ps-topedits', A.topEdits); topsChanged(w); T.invalidate(); }));
+    m.append(item('Flatten ' + w.name + ' here (' + md.toFixed(1) + ')', () => { T.flatDepths = T.flatDepths || {}; T.flatDepths[w.api] = md; T.flat = '@depth'; T.win = null; T.invalidate(); }));
+    if (T.flat === '@depth' && Object.keys(T.flatDepths || {}).length) m.append(item('Clear per-well flatten depths', () => { T.flatDepths = {}; T.win = null; T.invalidate(); }));
+    m.append(item('Add a top from the strat column:', null, {mut: true}));
+    const have = new Set(Object.keys(w.tops || {}).filter(k => Number.isFinite(w.tops[k])));
+    for (const nm of [...names].sort()) m.append(item(nm + (have.has(nm) ? '  (move here)' : ''), () => addTopAt(w, nm, md)));
+    document.body.append(m); const b = m.getBoundingClientRect(); if (b.right > innerWidth) m.style.left = Math.max(0, innerWidth - b.width - 6) + 'px'; if (b.bottom > innerHeight) m.style.top = Math.max(0, innerHeight - b.height - 6) + 'px';
+  });
   cv.addEventListener('dblclick', e => { const th = xTop(e); if (th){ resetTop(th.c.w, th.name); T.invalidate(); return; } A.win = null; T.win = null; T.invalidate(); });
   const fr2 = (l, n) => h('div', {class: 'fr'}, h('span', {}, l), n);
   const xTouch = () => { saveOpt(); T.invalidate(); };
