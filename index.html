@@ -1378,6 +1378,16 @@ function ensureBookends(zones){   // in place; keeps any on/off setting the book
 }
 function zoneRange(w, z){ const r = resolveZones(w, [z])[0]; return r ? r.range : null; }
 
+// Partial runs: modules a scoped run skips get empty stand-ins so the row summary can still be formed, and the row values that depend on a skipped module are dropped (the earlier values stay).
+const SUMMARY_FAKE_KEYS = ['vclay', 'toc', 'porosity', 'saturation', 'cutoffs', 'badhole', 'permeability', 'volumetrics', 'porepressure', 'lithofacies'];
+const SUMMARY_FAKE = n => { const N = () => NaNs(n), a = {}; for (const k of ['PHIH', 'HCPV', 'KH', 'OOIP_BBLS_PER_ACREFT', 'OOIP', 'OGIP', 'PORE_PRESSURE_FINAL']) a[k] = N();
+  return {vclay: {vcl: N(), vshale: N()}, toc: {toc: N(), vker: N()}, porosity: {phie: N(), phit: N()}, saturation: {swe: N(), sw: N(), rw: N()}, cutoffs: {net_res: N(), net_pay: N(), gross_res: N()}, badhole: {badhole: N()}, permeability: {perm: N()}, volumetrics: {a}, porepressure: {a}, lithofacies: {zoneMode: null}}; };
+const SUMMARY_REQ = {avg_vcl: ['vclay'], avg_vwcl: ['vclay'], avg_vcl_nd_gr_diff: ['vclay'], avg_toc: ['toc'], avg_vker: ['toc'], avg_phit: ['porosity'], avg_phie: ['porosity'], avg_sw: ['saturation'], avg_rw_ft: ['saturation'], badhole_summary: ['badhole'],
+  net_res_ft: ['cutoffs'], net_pay_ft: ['cutoffs'], gross_res_summary: ['cutoffs'], net_res_summary: ['cutoffs'], net_pay_summary: ['cutoffs'],
+  avg_phie_net: ['cutoffs', 'porosity'], phit_net_res: ['cutoffs', 'porosity'], phie_net_res: ['cutoffs', 'porosity'], phit_net_pay: ['cutoffs', 'porosity'], phie_net_pay: ['cutoffs', 'porosity'],
+  vwcl_net_res: ['cutoffs', 'vclay'], vwcl_net_pay: ['cutoffs', 'vclay'], avg_sw_net: ['cutoffs', 'saturation'], sw_net_res: ['cutoffs', 'saturation'], sw_net_pay: ['cutoffs', 'saturation'],
+  phih_ft: ['volumetrics'], hcpv_ft: ['volumetrics'], ooip_stb_ac: ['volumetrics'], phih_summary: ['volumetrics'], hcpv_summary: ['volumetrics'], kh_summary: ['volumetrics'], ooip_summary: ['volumetrics'], ogip_summary: ['volumetrics'],
+  deterministic_lithofacies_zone: ['lithofacies'], avg_pore_pressure: ['porepressure']};
 class Engine {
   constructor(project, store){ this.project = project; this.store = store; this.cache = new Map(); this.last = new Map(); this.slices = new Map(); }
   slice(w, z, rng){
@@ -1399,21 +1409,27 @@ class Engine {
       rows.push({api, name: w.name, x: w.x, y: w.y, lat: w.lat, lon: w.lon, zone: z.name, top: rng[0], base: rng[1], structure: (Number.isFinite(w.elev) ? w.elev : 0) - rng[0], surface_elev: Number.isFinite(w.elev) ? w.elev : 0, isopach: hi - lo, gross_ft: hi - lo, quick: true}); }
     return rows;
   }
-  runWell(api){
+  runWell(api, scope){   // scope: null = every module; a Set of module names = only those (and what they need). Summary rows then carry just the values those modules can give.
     const t0 = performance.now(), w = this.project.wells.get(api), res = {api, rows:[], hits:0, misses:0, recomputed:{}};
+    let needed = null; if (scope){ needed = new Set(); const add = n => { if (needed.has(n)) return; const m = MODULES.find(q => q.name === n); if (!m) return; needed.add(n); m.deps.forEach(add); }; scope.forEach(add); }
     Engine.cur = this; Engine.curWell = w;
     for (const zr of resolveZones(w, this.project.zones)){
       const z = zr.zone, rng = zr.range;
       const s = this.slice(w, z, rng); if (!s) continue;
       const outs = {}, keys = {};
+      const missing = [];
       for (const m of MODULES){
+        if (needed && !needed.has(m.name) && m.name !== 'summary'){ missing.push(m.name); continue; }
         const pr = (this.storeFor ? this.storeFor(api) : this.store).resolveMany(m.params, api, z.name);
-        const key = m.name+'|'+s.id+'|'+JSON.stringify(pr)+'|'+m.deps.map(d => keys[d]).join(',')+(m.extra ? '|' + m.extra(this) : '');
+        let fakeNote = '';
+        if (needed && m.name === 'summary'){ const fk = SUMMARY_FAKE(s.c.DEPT.length); for (const k of missing) if (fk[k] && !outs[k]) outs[k] = fk[k]; fakeNote = '|scope:' + [...needed].sort().join(','); }
+        const key = m.name+'|'+s.id+'|'+JSON.stringify(pr)+'|'+m.deps.map(d => keys[d]).join(',')+(m.extra ? '|' + m.extra(this) : '')+fakeNote;
         let out = this.cache.get(key);
-        if (out === undefined){ out = m.fn(s.c, pr, outs); this.cache.set(key, out); res.misses++; res.recomputed[m.name] = (res.recomputed[m.name]||0)+1; }
+        if (out === undefined){ try { out = m.fn(s.c, pr, outs); } catch (err) { if (needed && m.name === 'summary') out = {}; else throw err; } this.cache.set(key, out); res.misses++; res.recomputed[m.name] = (res.recomputed[m.name]||0)+1; }
         else res.hits++;
         outs[m.name] = out; keys[m.name] = key;
       }
+      if (needed){ const sm0 = {...outs.summary}; for (const [k, reqs] of Object.entries(SUMMARY_REQ)) if (reqs.some(q => missing.includes(q))) delete sm0[k]; outs.summary = sm0; for (const k of missing) if (SUMMARY_FAKE_KEYS.includes(k)) delete outs[k]; }
       const sm = {...outs.summary}, st = this.storeFor ? this.storeFor(api) : this.store, mp = st.resolveMany(['map_partial_zone','limit_by_completeness','data_completeness','required_curves'], api, z.name);
       if (!mp.map_partial_zone || mp.limit_by_completeness){   // mapping rules: skip zones the logs only partly cover, or zones short of the required data
         const dd = w.depth, lo = Math.max(rng[0], dd[0]), hi = Math.min(rng[1], dd[dd.length-1]), partial = rng[1] > rng[0] && (hi - lo) / (rng[1] - rng[0]) < 0.98;
@@ -1421,7 +1437,7 @@ class Engine {
         if (!bad && mp.map_partial_zone && mp.limit_by_completeness){ const arrs = (mp.required_curves || []).map(k => exprLook(s.c, String(k).toUpperCase())).filter(Boolean), nn = s.c.DEPT.length; let ok = 0; for (let i = 0; i < nn; i++){ let g = true; for (const a of arrs) if (a[i] !== a[i]){ g = false; break; } if (g) ok++; } if (nn && ok / nn < mp.data_completeness) bad = true; }
         if (bad) for (const k of Object.keys(sm)) if (typeof sm[k] === 'number') sm[k] = NaN; }
       res.rows.push({api, name:w.name, x:w.x, y:w.y, lat:w.lat, lon:w.lon, zone:z.name, top:rng[0], base:rng[1], structure:(Number.isFinite(w.elev) ? w.elev : 0) - rng[0], surface_elev:Number.isFinite(w.elev) ? w.elev : 0, ...sm});
-      this.last.set(api+'|'+z.name, {depth:s.c.DEPT, outs, rng});
+      { const lk = api+'|'+z.name, prev = this.last.get(lk); this.last.set(lk, {depth:s.c.DEPT, outs: needed && prev && prev.depth === s.c.DEPT ? {...prev.outs, ...outs} : outs, rng}); }
     }
     res.ms = performance.now() - t0; return res;
   }
@@ -1811,7 +1827,7 @@ const PS = (() => {
     return route((opts.method || 'GET').toUpperCase(), u.pathname, u.searchParams, body);
   };
   class RunStream {
-    constructor(url){ this.h = {}; this.closed = false; this.quick = new URL(url, location.href).searchParams.get('quick') === '1'; this.throttle = +(new URL(url, location.href).searchParams.get('throttle_ms')) || 0; setTimeout(() => this.run(), 0); }
+    constructor(url){ this.h = {}; this.closed = false; this.quick = new URL(url, location.href).searchParams.get('quick') === '1'; { const sc = new URL(url, location.href).searchParams.get('scope'); this.scope = sc === null ? null : new Set(sc.split(',').filter(x => x && x !== 'none')); } this.throttle = +(new URL(url, location.href).searchParams.get('throttle_ms')) || 0; setTimeout(() => this.run(), 0); }
     addEventListener(t, f){ this.h[t] = f; }
     close(){ this.closed = true; }
     emit(t, o){ if (!this.closed && this.h[t]) this.h[t]({data: JSON.stringify(o)}); }
@@ -1822,14 +1838,14 @@ const PS = (() => {
       this.emit('start', {run:rid, wells:apis.length, units});
       for (const a of apis){ if (this.closed) return;
         if (this.quick && a !== P.key_well){ const rows = state.engine.quickRows(a); done++; for (const row of rows){ row.run = rid; const k = row.api + '|' + row.zone, old = state.rows.get(k); if (!old || old.quick) state.rows.set(k, row); } this.emit('well', {api:a, done, total:apis.length, rows}); if (performance.now() - lastYield > 24){ await new Promise(res => setTimeout(res, 0)); lastYield = performance.now(); } continue; }
-        const r = state.engine.runWell(a); done++; hits += r.hits; misses += r.misses;
+        const r = state.engine.runWell(a, this.scope); done++; hits += r.hits; misses += r.misses;
         for (const [k, v] of Object.entries(r.recomputed)) by[k] = (by[k]||0) + v;
-        for (const row of r.rows){ row.run = rid; state.rows.set(row.api + '|' + row.zone, row); }
+        for (const row of r.rows){ row.run = rid; const k = row.api + '|' + row.zone; if (this.scope){ const old = state.rows.get(k); if (old){ const m = {...old, ...row}; delete m.quick; Object.assign(row, m); } } state.rows.set(k, row); }
         this.emit('well', {api:a, done, total:apis.length, rows:r.rows});
         if (this.throttle) await new Promise(res => setTimeout(res, this.throttle));
         else if (performance.now() - lastYield > 24){ await new Promise(res => setTimeout(res, 0)); lastYield = performance.now(); } }
       state.lastRun = {run:rid, ms:Math.round((performance.now()-t0)*10)/10, units, recomputed:misses, cached:hits, by_module:by, params_version:state.store.version};
-      state.lastRun.quick = this.quick; this.emit('done', state.lastRun);
+      state.lastRun.quick = this.quick; state.lastRun.scope = this.scope ? [...this.scope] : null; this.emit('done', state.lastRun);
     }
   }
   window.EventSource = RunStream;
@@ -2105,16 +2121,22 @@ function focusTab(id){
 let runES = null, lastEmit = 0;
 const QUICK_PROPS = new Set(['structure', 'surface_elev', 'isopach', 'gross_ft']);
 function ensureFull(){ if (A.fullDone || A.fullBusy) return; A.fullBusy = true; runAll('Calculating all wells', true); }
-function runAll(label, force){
+// Run scope: with "Run only the current analysis" on, a run computes the analysis of the page you are on and the steps it needs as inputs, and nothing downstream.
+const PAGE_SCOPE = {'Clay volume': ['vclay'], 'TOC analysis': ['toc'], inversion: ['inversion'], LSA: ['lsa'], Porosity: ['porosity'], Saturation: ['saturation'], Permeability: ['permeability'], Cutoffs: ['cutoffs'], PorePressure: ['porepressure'], Lithofacies: ['lithofacies'], SwH: ['swh'], Carbonate: ['carbonate'], RelPerm: ['relperm'], Shear: ['shear'], Geomech: ['geomech'], MEM: ['mem'], FluidSub: ['fluidsub'], CCS: ['ccs'], CasedHole: ['casedhole'], Volumetrics: ['volumetrics'], badhole: ['badhole'], norm: [], edit: [], alias: [], quicklook: ['cutoffs']};
+const PAGE_SCOPE_NAME = {'Clay volume': 'Clay volume', 'TOC analysis': 'TOC', inversion: 'Mineral inversion', LSA: 'Laminated sand', Porosity: 'Porosity', Saturation: 'Water saturation', Permeability: 'Permeability', Cutoffs: 'Cutoffs', PorePressure: 'Pore pressure', Lithofacies: 'Lithofacies', SwH: 'Sw-H', Carbonate: 'Carbonate', RelPerm: 'Relative permeability', Shear: 'Shear', Geomech: 'Geomechanics', MEM: '1D MEM', FluidSub: 'Fluid substitution', CCS: 'CO2 storage', CasedHole: 'Cased hole', Volumetrics: 'Volumetrics', badhole: 'Bad hole', norm: 'Normalization', edit: 'Editing', alias: 'Aliases', quicklook: 'Quicklook'};
+A.runScope = store.get('ps-runscope', 'page');
+const pageScope = () => A.runScope === 'page' && A.page in PAGE_SCOPE ? PAGE_SCOPE[A.page] : null;
+function runAll(label, force, scope){
   bindSubs();
   if (!PS.state.rows.size) A.fullDone = false;
   const quick = !force && !A.fullDone; if (force) A.fullBusy = true;
   if (runES) runES.close();
-  const es = runES = new EventSource('/api/run' + (quick ? '?quick=1' : '')), jb = $('jobs'); jb.querySelector('.pr div').style.width = '0';
+  if (scope === undefined) scope = pageScope(); const scopeName = scope ? PAGE_SCOPE_NAME[A.page] || 'current analysis' : null;
+  const es = runES = new EventSource('/api/run?' + (quick ? 'quick=1&' : '') + (scope ? 'scope=' + (scope.join(',') || 'none') : '')), jb = $('jobs'); jb.querySelector('.pr div').style.width = '0';
   es.addEventListener('start', ev => { const d = JSON.parse(ev.data); jb.querySelector('.jt').textContent = (label || 'Run') + ': ' + d.wells + ' wells'; });
   es.addEventListener('well', ev => { const d = JSON.parse(ev.data); if (d.done === 1){ jb.querySelector('.jt').textContent = (label || 'Run') + ': type well done, running ' + (d.total - 1) + ' more'; A.dataVer++; bus.emit('rows'); } jb.querySelector('.pr div').style.width = (100 * d.done / d.total) + '%'; const t = performance.now(); if (t - lastEmit > 150){ lastEmit = t; A.dataVer++; bus.emit('rows'); } });
   es.addEventListener('done', ev => { const d = JSON.parse(ev.data); es.close(); if (runES === es) runES = null; if (!quick){ A.fullDone = true; A.fullBusy = false; } A.dataVer++; A.runs++;
-    jb.querySelector('.jt').textContent = 'Run ' + A.runs + ' finished'; jb.querySelector('.jd').textContent = d.ms + ' ms, ' + d.recomputed + ' module calls recomputed, ' + d.cached + ' reused from cache.'; jb.querySelector('.pr div').style.width = '100%';
+    jb.querySelector('.jt').textContent = 'Run ' + A.runs + ' finished' + (scopeName ? ' (' + scopeName + ' only)' : ''); jb.querySelector('.jd').textContent = d.ms + ' ms, ' + d.recomputed + ' module calls recomputed, ' + d.cached + ' reused from cache.'; jb.querySelector('.pr div').style.width = '100%';
     bus.emit('rows'); bus.emit('done'); });
 }
 function afterCurveEdit(w){
@@ -2187,6 +2209,8 @@ function buildTop(){
       {label: 'Upload', sub: [{label: 'Upload well headers…', run: () => dataDialog('headers')}, {label: 'Upload logs…', run: () => $('importm').classList.add('on')}, {label: 'Upload tops…', run: () => dataDialog('tops')},
         na('Upload spatial table…'), {label: 'Upload points…', run: () => uploadPointsDialog()}, {label: 'Points databases…', run: () => managePointsDialog()}, na('Upload production…'), na('Upload rasters…'), na('Upload SEG-Y file…'), na('Upload horizons…'), {label: 'Upload shapes…', run: () => uploadShapesDialog()}, {label: 'Shapes…', run: () => manageShapesDialog()}, na('Upload user file…')]}]],
     ['Edit', () => { const w = A.sel && wellOf(A.sel), u = w && w._undo && w._undo.length ? w._undo[w._undo.length - 1].label : null; return [
+      {label: (A.runScope === 'page' ? '\u2713 ' : '') + 'Run only the current analysis', run: () => { A.runScope = A.runScope === 'page' ? 'all' : 'page'; store.set('ps-runscope', A.runScope); toast(A.runScope === 'page' ? 'Runs now compute only the analysis page you are on (and its inputs), nothing downstream.' : 'Runs now compute every analysis.'); if (A.runScope === 'all') runAll('Run all analyses', true, null); }},
+      {label: 'Run all analyses now', run: () => runAll('Run all analyses', true, null)}, '-',
       {label: u ? 'Undo curve edit: ' + u : 'Undo curve edit', dis: !u, key: 'Ctrl+Z', run: undoCurve}, '-',
       {label: 'Edit well header and tops…', dis: !allWells().length, run: () => editWellDialog(A.sel)}, '-',
       {label: 'Well sets (subsets)…', run: () => setsDialog(A.activeSetName)}, '-',
@@ -3597,7 +3621,7 @@ async function dbPickNew(name){
   return null;
 }
 function pbar(){ const fill = h('div'), msg = h('div', {class: 'sm muted', style: 'margin-top:2px'}), el = h('div', {style: 'display:none;margin:8px 0'}, h('div', {class: 'pbar'}, fill), msg); return {el, set(f, t){ el.style.display = ''; fill.style.width = Math.round(f * 100) + '%'; msg.textContent = t || ''; }, hide(){ el.style.display = 'none'; }}; }
-function dbChip(){ const c = $('modelchip'); if (!c || !A.db || !A.db.db || !A.db.basinId) return false; const b = A.db.db.cat.basins[A.db.basinId], m = A.db.modelId && b && b.models[A.db.modelId];
+function dbChip(){ const c = $('modelchip'); if (!c || !A.db || !A.db.db || !A.db.basinId) return false; try { store.set('ps-lastdb', {name: A.db.db.name, basinId: A.db.basinId, modelId: A.db.modelId}); } catch (e) {} const b = A.db.db.cat.basins[A.db.basinId], m = A.db.modelId && b && b.models[A.db.modelId];
   c.innerHTML = ''; c.append(h('b', {style: 'color:var(--accent);margin-right:6px'}, 'Basin'), (b ? b.name : '') + (m ? ' ▸ ' + m.name : '') + (A.db.db.dirty ? ' *' : '')); c.title = 'Open the database manager'; return true; }
 
 async function dbOpenBasin(basinId, opts){
@@ -3630,7 +3654,7 @@ function databaseDialog(){
   const draw = () => {
     body.innerHTML = ''; const D = A.db.db;
     const top = h('div', {style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center'},
-      h('button', {onclick: () => { const nm = h('input', {value: 'basins.psdb', style: 'width:100%'}); dialog('New database', h('div', {}, h('div', {class: 'sm muted', style: 'margin-bottom:6px'}, 'File name. A file picker opens next so you choose where it is stored.'), nm), [{label: 'Create', primary: true, run: close => { close(); run(async () => { const n = nm.value.trim().replace(/(\.psdb)?$/, '.psdb'), hd = await dbPickNew(n); A.db = {db: await PSDB.create(n, hd), basinId: null, modelId: null}; }, 'Database created.'); }}]); }}, 'New database…'),
+      h('button', {onclick: () => { const nm = h('input', {value: 'basins.psdb', style: 'width:100%'}); dialog('New database', h('div', {}, h('div', {class: 'sm muted', style: 'margin-bottom:6px'}, 'File name. A file picker opens next so you choose where it is stored.'), nm), [{label: 'Create', primary: true, run: close => { close(); run(async () => { const n = nm.value.trim().replace(/(\.psdb)?$/, '.psdb'), hd = await dbPickNew(n); A.db = {db: await PSDB.create(n, hd), basinId: null, modelId: null}; if (hd) try { await pjPut('dbhandle', hd); } catch (e) {} }, 'Database created.'); }}]); }}, 'New database…'),
       h('button', {onclick: () => run(async () => { const {file, handle} = await dbPickOpen(); A.db = {db: await PSDB.open(file, handle), basinId: null, modelId: null}; if (handle) try { await pjPut('dbhandle', handle); } catch (e) {} }, 'Database opened.')}, 'Open database…'),
       D ? h('button', {title: D.handle ? 'Changes are written to the file you opened' : 'This browser cannot write to the file; Save downloads a new copy', onclick: () => run(async () => { prog.set(0.1, 'Saving…'); await D.commit(); }, D.handle ? 'Saved.' : 'Downloaded ' + D.name)}, 'Save database') : null,
       D ? h('button', {title: 'Copy only the live data into a new, smaller file', onclick: () => run(async () => { const hd = await dbPickNew(D.name.replace(/\.psdb$/, '') + '_compact.psdb'); const n = await D.compactTo(hd, cb); A.db.db = n; }, 'Compact copy written and now open.')}, 'Compact copy…') : null);
@@ -3666,6 +3690,22 @@ function databaseDialog(){
   };
   dlg = dialog('Database', body, []); dlg.card.style.width = 'min(900px,96vw)'; draw();
 }
+
+// After the page reloads (a new version, a refresh) nothing is open. Offer a one-click reopen of the last database and basin.
+async function dbStartupOffer(){
+  try {
+    if (A.db && A.db.db) return; const hd = await pjGet('dbhandle'); if (!hd) return; const last = store.get('ps-lastdb', null);
+    const bar = h('div', {style: 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 18px var(--halo);max-width:92vw'});
+    const close = () => bar.remove();
+    bar.append(h('span', {class: 'sm'}, 'Last database: ' + hd.name + (last && last.name === hd.name ? '' : '')), h('button', {class: 'primary', onclick: async () => {
+      try { if (hd.requestPermission) await hd.requestPermission({mode: 'readwrite'}); const D = await PSDB.open(await hd.getFile(), hd); A.db = {db: D, basinId: null, modelId: null}; close();
+        if (last && last.name === D.name && D.cat.basins[last.basinId]){ toast('Opening ' + D.cat.basins[last.basinId].name + '\u2026', 60000); const mid = last.modelId && D.cat.basins[last.basinId].models[last.modelId] ? last.modelId : undefined; const n = await dbOpenBasin(last.basinId, {modelId: mid}); toast('Opened ' + D.cat.basins[last.basinId].name + ' with ' + n + ' wells.'); }
+        else { databaseDialog(); }
+      } catch (e) { toast('Could not reopen the database: ' + e.message, 7000); } }}, 'Reopen'), h('button', {onclick: close}, 'Not now'));
+    document.body.append(bar);
+  } catch (e) {}
+}
+setTimeout(dbStartupOffer, 1800);
 
 // Quicklook analysis: preset tables per zone (lithology, salinity, cutoffs) plus well defaults (reservoir type), salt zones and omit-from-map.
 // A preset is a named bundle of the same parameters the detailed pages edit, stored at the zone or default scope.
