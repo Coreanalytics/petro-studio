@@ -207,6 +207,7 @@ pre.las{margin:0;padding:8px;font:12px/1.35 ui-monospace,Consolas,monospace;whit
   <label class="f"><span>Zones</span><span><textarea id="zonesTxt" placeholder="One per line: Name, TopFormation, BaseFormation&#10;Filled in for you when a tops file is chosen"></textarea></span></label>
   <details><summary>File formats and units</summary>
     <p class="hint">LAS 2.0 text files. Curves are matched by common names (GR, RHOB/RHOZ, NPHI/TNPH, ILD/RT/LLD, CAL). Depth in meters is converted to feet. Assumed units: GR gAPI, density g/cc, resistivity ohm-m, caliper inches. Tops and locations files can use a comma, tab or semicolon. A well is matched by api/uwi or by well name, ignoring case and punctuation. A tops file may also have one column per formation.</p></details>
+  <label class="f"><span>Memory</span><span><label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" id="impTrim" checked> <span>Keep only the curves the analyses use (GR, SP, resistivity, density, neutron, sonic, PE, caliper and C_ core curves). Drops everything else to save a lot of memory. Your LAS files are not changed.</span></label></span></label>
   <div id="impSummary"></div><div id="impBar" hidden><div></div></div><pre id="impReport" hidden></pre>
   <div class="row"><button id="impCancel">Close</button><button class="primary" id="impGo">Import and run</button></div>
 </div></div>
@@ -2232,7 +2233,8 @@ function buildTop(){
       {label: 'Run all analyses now', run: () => runAll('Run all analyses', true, null)}, '-',
       {label: u ? 'Undo curve edit: ' + u : 'Undo curve edit', dis: !u, key: 'Ctrl+Z', run: undoCurve}, '-',
       {label: 'Edit well header and tops…', dis: !allWells().length, run: () => editWellDialog(A.sel)},
-      {label: 'Remove checked wells…', dis: !allWells().length, run: () => removeWellsDialog()}, '-',
+      {label: 'Remove checked wells…', dis: !allWells().length, run: () => removeWellsDialog()},
+      {label: 'Keep only the standard curves…', dis: !allWells().length, run: () => trimCurvesDialog()}, '-',
       {label: 'Well sets (subsets)…', run: () => setsDialog(A.activeSetName)}, '-',
       {label: 'Clear all parameter edits', run: async () => { PS.state.store = new ParamStore(); PS.state.engine.store = PS.state.store; bus.emit('params'); runAll('Run'); toast('All parameter overrides cleared.'); }},
       {label: 'Clear map value edits', dis: !A.overrides.size, run: () => { A.overrides.clear(); A.dataVer++; bus.emit('rows'); }},
@@ -3662,13 +3664,16 @@ class PSDB {
   async savePoints(basinId, pts){ const b = this.cat.basins[basinId]; b.points = Object.keys(pts || {}).length ? await this.put(pjPack({pts})) : null; this.dirty = true; }
   async loadPoints(basinId){ const b = this.cat.basins[basinId]; return b.points ? pjUnpack(await this.get(b.points)).pts : {}; }
   // ---- models (sub-projects of a basin)
-  async saveModel(basinId, name, data, id){ const b = this.cat.basins[basinId]; id = id || Object.values(b.models).find(m => m.name === name)?.id || dbUid(); const ref = await this.put(new Blob([JSON.stringify(data)]));
-    b.models[id] = {id, name, created: (b.models[id] || {}).created || new Date().toISOString(), modified: new Date().toISOString(), ref}; this.dirty = true; return id; }
+  async saveModel(basinId, name, data, id, res){ const b = this.cat.basins[basinId]; id = id || Object.values(b.models).find(m => m.name === name)?.id || dbUid(); const ref = await this.put(new Blob([JSON.stringify(data)])), prior = b.models[id] || {};
+    b.models[id] = {id, name, created: prior.created || new Date().toISOString(), modified: new Date().toISOString(), ref, res: res === undefined ? prior.res : (res || undefined)}; if (!b.models[id].res) delete b.models[id].res; this.dirty = true; return id; }
+  // calculated results (the summary row for every well and zone) are stored with the model so a basin reopens with its maps already filled in
+  async putResults(payload){ return await this.put(new Blob([JSON.stringify(payload)])); }
+  async loadResults(ref){ return JSON.parse(new TextDecoder().decode(await this.get(ref))); }
   async loadModel(basinId, id){ return JSON.parse(new TextDecoder().decode(await this.get(this.cat.basins[basinId].models[id].ref))); }
   // a copy holding only live data (drops replaced wells and models) in a new file
   async compactTo(handle, prog){
     const n = new PSDB(handle ? handle.name : 'compact.psdb'); n.handle = handle || null; n.src = new Blob([DBF.MAGIC]); n.end = 8; n.cat = JSON.parse(JSON.stringify(this.cat)); let i = 0; const refs = [];
-    for (const b of Object.values(n.cat.basins)){ for (const e of Object.values(b.wells)) refs.push(e); for (const m of Object.values(b.models)) refs.push(m); if (b.points) refs.push({ref: b.points}); }
+    for (const b of Object.values(n.cat.basins)){ for (const e of Object.values(b.wells)) refs.push(e); for (const m of Object.values(b.models)){ refs.push(m); if (m.res) refs.push({get ref(){ return m.res; }, set ref(v){ m.res = v; }}); } if (b.points) refs.push({ref: b.points}); }
     for (const r of refs){ const old = r.ref, buf = this.pmap.get(old.o) ? await this.pmap.get(old.o).arrayBuffer() : await this.src.slice(old.o, old.o + old.n).arrayBuffer(); const blob = new Blob([buf]); r.ref = {o: n.end + n.pendLen, n: blob.size}; n.pend.push(blob); n.pendLen += blob.size; i++; if (prog && i % 10 === 0){ prog(i / refs.length, 'Copying ' + i + ' of ' + refs.length); await new Promise(r2 => setTimeout(r2, 0)); } }
     n.dirty = true; await n.commit(); return n;
   }
@@ -3689,6 +3694,8 @@ function pbar(){ const fill = h('div'), msg = h('div', {class: 'sm muted', style
 function dbChip(){ const c = $('modelchip'); if (!c || !A.db || !A.db.db || !A.db.basinId) return false; try { store.set('ps-lastdb', {name: A.db.db.name, basinId: A.db.basinId, modelId: A.db.modelId}); } catch (e) {} const b = A.db.db.cat.basins[A.db.basinId], m = A.db.modelId && b && b.models[A.db.modelId];
   c.innerHTML = ''; c.append(h('b', {style: 'color:var(--accent);margin-right:6px'}, 'Basin'), (b ? b.name : '') + (m ? ' ▸ ' + m.name : '') + (A.db.db.dirty ? ' *' : '')); c.title = 'Open the database manager'; return true; }
 
+const dbHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const dbWSig = e => (e.sig || '') + ':' + dbHash(JSON.stringify([e.tops, e.elev, e.lat, e.lon]));   // changes when a well's logs or tops change
 const DB_LAZY_MB = 350;   // above this much log data a basin is opened with logs loaded on demand
 const dbEstMB = (b, apis) => (apis || Object.keys(b.wells)).reduce((s, a) => { const e = b.wells[a]; return e && !e.headerOnly ? s + (e.n || 0) * Math.max(1, (e.cv || []).length) * 4 / 1048576 : s; }, 0);
 async function dbOpenBasin(basinId, opts){
@@ -3696,7 +3703,7 @@ async function dbOpenBasin(basinId, opts){
   let apis = Object.keys(b.wells); if (opts.useFilter){ const keep = new Set(filtMatches(D.stubs(basinId)).map(w => w.api)); apis = apis.filter(a => keep.has(a)); }
   if (!apis.length) throw new Error('No wells in this basin match.');
   const lazy = opts.lazy !== undefined ? opts.lazy : dbEstMB(b, apis) > DB_LAZY_MB;   // big basins open as light stand-ins; logs are read when a well is used
-  LZ.reset(); const wells = lazy ? new Map(apis.map(a => [a, LZ.stubFrom(b.wells[a], basinId)])) : await D.loadWells(basinId, apis, pr), pts = await D.loadPoints(basinId);
+  let cached = 0; LZ.reset(); const wells = lazy ? new Map(apis.map(a => [a, LZ.stubFrom(b.wells[a], basinId)])) : await D.loadWells(basinId, apis, pr), pts = await D.loadPoints(basinId);
   const order = new Map(); for (const w of wells.values()) for (const [t, d] of Object.entries(w.tops || {})){ (order.get(t) || order.set(t, []).get(t)).push(d); }
   const med = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }, forms = [...order.entries()].map(([t, d]) => [t, med(d)]).sort((x, y) => x[1] - y[1]).map(e => e[0]);
   const zones = forms.length > 1 ? autoZones(forms) : []; if (zones.length) ensureBookends(zones);
@@ -3706,14 +3713,27 @@ async function dbOpenBasin(basinId, opts){
   reinit(); A.db.basinId = basinId; A.db.modelId = null;
   if (lazy){ try { await LZ.hydrate(key.api, true); if (A.sel && A.sel !== key.api) await LZ.hydrate(A.sel, true); } catch (e) {} bus.emit('curves', null); }
   if (!opts.modelId){ const ms = Object.values(b.models).sort((x, y) => (y.modified || '').localeCompare(x.modified || '')); if (ms.length) opts.modelId = ms[0].id; }
-  if (opts.modelId){ const d = await D.loadModel(basinId, opts.modelId); applyModel(d); A.db.modelId = opts.modelId; A.model = {name: d.name || '', sig: ''}; setTimeout(() => { A.model.sig = modelSig(); dbChip(); }, 400); }
-  dbChip(); if (lazy) toast('Opened ' + wells.size + ' wells. Logs are read from the database as you use each well, so memory stays low.', 6000); return wells.size;
+  if (opts.modelId){ const d = await D.loadModel(basinId, opts.modelId); applyModel(d); A.db.modelId = opts.modelId; A.db.rkey = ''; A.model = {name: d.name || '', sig: ''}; try { cached = await dbLoadResults(D, b, opts.modelId, d, wells); } catch (e) { cached = 0; } setTimeout(() => { A.model.sig = modelSig(); dbChip(); }, 400); }
+  dbChip(); if (cached) toast('Loaded the saved results for ' + cached + ' well-zones. Click Run all analyses to refresh them.', 6000); if (lazy) toast('Opened ' + wells.size + ' wells. Logs are read from the database as you use each well, so memory stays low.', 6000); return wells.size;
+}
+async function dbLoadResults(D, b, mid, modelData0, wells){   // fill the results table from the saved copy, for wells whose logs and tops have not changed since
+  const m = b.models[mid]; if (!m || !m.res || !modelData0.rkey) return 0; const r = await D.loadResults(m.res); if (!r || r.rkey !== modelData0.rkey) return 0;
+  let n = 0; const okW = new Set(); for (const [api, s] of Object.entries(r.ws || {})){ const e = b.wells[api]; if (e && wells.has(api) && dbWSig(e) === s) okW.add(api); }
+  for (const row of r.rows){ if (!okW.has(row.api)) continue; for (const k of Object.keys(row)) if (row[k] === null) row[k] = NaN; PS.state.rows.set(row.api + '|' + row.zone, row); n++; }
+  if (n){ A.db.rkey = r.rkey; A.dataVer++; bus.emit('rows'); } return n;
 }
 async function dbSaveCurrent(opts){   // wells that changed, points data, and the active model
   opts = opts || {}; const D = A.db.db, bid = A.db.basinId; if (!D || !bid) throw new Error('Open a basin in the database first.');
   const n = await D.saveWells(bid, allWells(), opts.prog); await D.savePoints(bid, typeof PTS !== 'undefined' ? PTS.db : {});
   let mid = A.db.modelId; const mname = opts.modelName || (mid && D.cat.basins[bid].models[mid] ? D.cat.basins[bid].models[mid].name : 'Default');
-  if (opts.model !== false){ const d = modelData(); d.name = mname; d.saved = new Date().toISOString(); mid = await D.saveModel(bid, mname, d, opts.newModel ? undefined : mid); A.db.modelId = mid; A.model = {name: mname, sig: modelSig()}; }
+  if (opts.model !== false){ const d = modelData(); d.name = mname; d.saved = new Date().toISOString();
+    // results: save fresh ones after a full run; keep the cached ones when nothing changed since they were loaded; otherwise drop them
+    const bw = D.cat.basins[bid].wells, changed = A.model && A.model.sig && A.model.sig !== modelSig(); let res;
+    if (A.fullDone && PS.state.rows.size && opts.results !== false){ const rows = [], ws = {}; for (const [k, r] of PS.state.rows){ if (r.quick) continue; const e = bw[r.api]; if (!e) continue; ws[r.api] = dbWSig(e); const o = {...r}; delete o.run; rows.push(o); }
+      d.rkey = dbUid(); res = await D.putResults({rkey: d.rkey, ws, rows}); A.db.rkey = d.rkey; }
+    else if (!changed && A.db.rkey && !opts.newModel){ d.rkey = A.db.rkey; res = undefined; }
+    else { A.db.rkey = ''; res = null; }
+    mid = await D.saveModel(bid, mname, d, opts.newModel ? undefined : mid, res); A.db.modelId = mid; A.model = {name: mname, sig: modelSig()}; }
   await D.commit(); dbChip(); return n;
 }
 
@@ -3816,6 +3836,28 @@ LZ.need = apis => { if (!LZ.on) return; const miss = apis.filter(a => LZ.isStub(
 LZ.afterRun = api => { if (!LZ.on) return; const w = wellOf(api); if (!w || !w._lazy) return; const pins = LZ.pins(); if (pins.has(api)) return; ENG().release(api); A.full.delete(api); LZ.evict(w); };
 LZ.reset = () => { LZ.order = []; };
 bus.on('sel', () => { if (LZ.on && A.sel) LZ.need([A.sel]); }); bus.on('type', () => { if (LZ.on && typeApi()) LZ.need([typeApi()]); });
+
+// ---- keep only the curves the analyses use (a large saving in memory and file size)
+const STD_ALIAS = () => new Set(FAMILIES.flatMap(f => f.comp.map(c => c[0])));
+function curveIsStandard(c, std){ std = std || STD_ALIAS(); return !!(c.pts || c.comp || /^C_/i.test(String(c.mnem)) || std.has(AL.group(c.mnem))); }
+function trimWellCurves(w){   // returns the number of curves dropped
+  if (!w.cv || LZ.isStub(w)) return 0; const std = STD_ALIAS(), keep = w.cv.filter(c => curveIsStandard(c, std)), drop = w.cv.length - keep.length; if (!drop) return 0;
+  const arrs = new Set(keep.map(c => c.data)); w.cv = keep; for (const k of Object.keys(w.curves || {})) if (!arrs.has(w.curves[k]) && !std.has(String(k).toLowerCase())) delete w.curves[k];
+  A.curveVer[w.api] = (A.curveVer[w.api] || 0) + 1; A.full.delete(w.api); return drop;
+}
+function trimCurvesDialog(){
+  const D = A.db && A.db.db, bid = A.db && A.db.basinId, db = D && bid, ws = allWells().filter(w => !w.headerOnly), msg = h('div', {class: 'sm muted', style: 'margin-top:8px'});
+  dialog('Keep only the standard curves?', h('div', {}, h('div', {}, 'Drops every curve the analyses do not use (anything that is not gamma ray, SP, resistivity family, density, neutron, sonic, PE, caliper or a C_ core curve) from ' + ws.length + ' wells.'),
+    h('div', {class: 'sm muted', style: 'margin-top:8px'}, db ? 'The database is updated as it goes, one well at a time, so this works on a basin too big for memory. Your original LAS files are not touched. Use Database > Compact copy afterwards to shrink the file, then run all analyses and save so the results match the trimmed wells.' : 'This changes the wells loaded in the app. Save the project or database afterwards to keep it. Your original LAS files are not touched.'), msg),
+    [{label: 'Trim curves', primary: true, run: async close => {
+      let dropped = 0, n = 0, wells = 0; const t0 = Date.now(); const upd = () => { msg.textContent = 'Trimming well ' + n + ' of ' + ws.length + '… dropped ' + dropped + ' curves.'; };
+      try { for (const w0 of ws){ n++; const was = LZ.isStub(w0); if (was) await LZ.hydrate(w0.api, true); const w = wellOf(w0.api), d = trimWellCurves(w);
+          if (d){ dropped += d; wells++; if (db){ await D.saveWells(bid, [w]); if (w._lazy) w._lazy.dsig = LZ.dsig(w); if (D.handle && wells % 20 === 0) await D.commit(); } }
+          if (was) LZ.evict(w, !!db && d > 0 ? false : false); if (n % 5 === 0){ upd(); await new Promise(r => setTimeout(r, 0)); } }
+        if (db && D.dirty) await D.commit();
+      } catch (e) { msg.textContent = 'Stopped: ' + (e.message || e); return; }
+      msg.textContent = 'Done. Dropped ' + dropped + ' curves from ' + wells + ' wells.'; bus.emit('curves', null); toast('Trimmed ' + dropped + ' curves from ' + wells + ' wells.', 6000); }}]);
+}
 
 // QC data section (Project Setup > CPI Params): wells missing a strat-column top, and wells missing GR, ResD, NPHI or RHOB over any strat-column zone.
 // Each well is re-checked whenever its tops, logs, the strat column or the coverage setting change, so a well drops out of the lists as soon as it is fixed.
@@ -6806,6 +6848,7 @@ const mapper = (kind, txt, info, key) => { if (!txt){ toast('Choose the file fir
 };
 $('mapHdr').onclick = () => mapper('headers', IMP.hdrRaw || IMP.hdr, 'hdrInfo', 'hdr');
 $('mapTops').onclick = () => mapper('tops', IMP.topsRaw || IMP.tops, 'topsInfo', 'tops');
+try { if (localStorage.getItem('ps-imptrim') === '0') $('impTrim').checked = false; } catch (e) {}
 $('impGo').onclick = async () => {
   const sum = $('impSummary'), rep = $('impReport');
   if (!IMP.las.length){ sum.textContent = 'Choose at least one LAS file first.'; return; }
@@ -6819,8 +6862,9 @@ $('impGo').onclick = async () => {
     for (let i = 0; i < N; i++){ const f = las[i]; try { f.parsed = parseLas(f.text, f.name); f.text = ''; } catch (err) { f.parsed = null; } if (performance.now() - t0 > 80 || i === N - 1){ prog(40 + 50 * (i + 1) / N, 'Reading log curves: well ' + (i + 1) + ' of ' + N); await tick(); t0 = performance.now(); } }
     prog(92, 'Building the project (locations, tops, zones)…'); await tick(); await tick();
     const r = PS.importData({las, headersText: IMP.hdr, topsText: IMP.tops, zonesText: $('zonesTxt').value});
+    let trimmed = 0; try { localStorage.setItem('ps-imptrim', $('impTrim').checked ? '1' : '0'); } catch (e) {} if ($('impTrim').checked && typeof trimWellCurves === 'function') for (const w of PS.state.project.wells.values()) trimmed += trimWellCurves(w);
     const lines = [`Loaded ${PS.state.project.wells.size} wells, ${r.zones.length} zone${r.zones.length > 1 ? 's' : ''}: ${r.zones.map(z => z.name).join(', ')}.`];
-    if (r.tops) lines.push(r.tops + ' tops read.');
+    if (r.tops) lines.push(r.tops + ' tops read.'); if (trimmed) lines.push('Dropped ' + trimmed + ' curves the analyses do not use (see the Memory option).');
     if (r.depthConverted) lines.push(r.depthConverted + ' file(s) had depth in meters and were converted to feet.');
     const miss = Object.entries(r.missing); if (miss.length) lines.push('Missing curves (wells without them): ' + miss.map(([c, n]) => c + ' ' + n).join(', ') + '.');
     if (r.unmatchedHeaders) lines.push(r.unmatchedHeaders + ' rows in the locations file matched no LAS file.');
