@@ -1468,6 +1468,12 @@ Engine.prototype.modulesUpTo = function(api, zr, stop){   // module outputs for 
   for (const m of MODULES){ if (m.name === stop) break; const pr = st.resolveMany(m.params, api, zr.zone.name), key = m.name+'|'+s.id+'|'+JSON.stringify(pr)+'|'+m.deps.map(d => keys[d]).join(',')+(m.extra ? '|' + m.extra(this) : '');
     let out = this.cache.get(key); if (out === undefined){ out = m.fn(s.c, pr, outs); this.cache.set(key, out); } outs[m.name] = out; keys[m.name] = key; }
   return {outs, keys, s}; };
+Engine.prototype.release = function(api){   // drop the calculated curves kept for a well (they are rebuilt when the well is shown again); the summary rows stay
+  const p = api + '|', q = '|' + api + '|';
+  for (const k of [...this.slices.keys()]) if (k.startsWith(p)) this.slices.delete(k);
+  for (const k of [...this.cache.keys()]) if (k.includes(q)) this.cache.delete(k);
+  for (const k of [...this.last.keys()]) if (k.startsWith(p)) this.last.delete(k);
+};
 Engine.prototype.invalidate = function(api){
   this.fmodels = new Map(); this.hmodels = new Map();
   const p = api + '|';
@@ -1838,10 +1844,11 @@ const PS = (() => {
       this.emit('start', {run:rid, wells:apis.length, units});
       for (const a of apis){ if (this.closed) return;
         if (this.quick && a !== P.key_well){ const rows = state.engine.quickRows(a); done++; for (const row of rows){ row.run = rid; const k = row.api + '|' + row.zone, old = state.rows.get(k); if (!old || old.quick) state.rows.set(k, row); } this.emit('well', {api:a, done, total:apis.length, rows}); if (performance.now() - lastYield > 24){ await new Promise(res => setTimeout(res, 0)); lastYield = performance.now(); } continue; }
+        if (typeof LZ !== 'undefined' && LZ.on){ try { await LZ.hydrate(a, true); } catch (err) { done++; continue; } }
         const r = state.engine.runWell(a, this.scope); done++; hits += r.hits; misses += r.misses;
         for (const [k, v] of Object.entries(r.recomputed)) by[k] = (by[k]||0) + v;
         for (const row of r.rows){ row.run = rid; const k = row.api + '|' + row.zone; if (this.scope){ const old = state.rows.get(k); if (old){ const m = {...old, ...row}; delete m.quick; Object.assign(row, m); } } state.rows.set(k, row); }
-        this.emit('well', {api:a, done, total:apis.length, rows:r.rows});
+        this.emit('well', {api:a, done, total:apis.length, rows:r.rows}); if (typeof LZ !== 'undefined' && LZ.on) LZ.afterRun(a);
         if (this.throttle) await new Promise(res => setTimeout(res, this.throttle));
         else if (performance.now() - lastYield > 24){ await new Promise(res => setTimeout(res, 0)); lastYield = performance.now(); } }
       state.lastRun = {run:rid, ms:Math.round((performance.now()-t0)*10)/10, units, recomputed:misses, cached:hits, by_module:by, params_version:state.store.version};
@@ -1981,9 +1988,11 @@ const COMPUTED_DESC = {VCL:'Clay volume', PHIE:'Effective porosity', PHIT:'Total
 function computed(api){
   if (!PS.state.engine.storeFor) bindSubs(); const key = subFor(api).st.version + '|' + (A.sver || 0) + '|' + (A.curveVer[api] || 0) + '|' + JSON.stringify(P().zones), c = A.full.get(api);
   if (c && c.key === key) return c.o;
+  if (typeof LZ !== 'undefined' && LZ.isStub(wellOf(api))){ LZ.need([api]); return {}; }   // logs not read from the database yet
   const eng = ENG(); eng.runWell(api); const o = eng.wellFull(api); if (typeof addFinalMinerals === 'function') addFinalMinerals(o); A.full.set(api, {key, o}); return o;
 }
 function curveData(w, name){
+  if (typeof LZ !== 'undefined' && LZ.isStub(w)) return null;   // logs not read from the database yet
   const c = CV.get(w, name); if (c) return c.data;
   if (COMPUTED.includes(name)){ const o = computed(w.api), d = o[name];
     // tracks saved or copied with the inversion mineral volumes fall back to the final mineral model when the inversion has not run
@@ -2986,7 +2995,7 @@ regTab('xsec', 'Cross Section', () => {
       h('button', {class: 'xg', title: 'Save the cross section as a PNG image', onclick: () => { try { const a = h('a', {href: cv.toDataURL('image/png'), download: 'cross-section.png'}); document.body.append(a); a.click(); a.remove(); } catch (e) { toast('Could not save the image.'); } }}, svgi('M4 8h3l2-3h6l2 3h3v11H4z M12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z')));
   }
   T.draw = () => {
-    drawBar(); persistXT(); const apisAll = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW,
+    drawBar(); persistXT(); if (typeof LZ !== 'undefined') LZ.need(T.current().slice(0, 30)); const apisAll = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW,
       maxCols = Math.max(4, Math.floor(6000 / (colW + 10))), apis = apisAll.slice(0, maxCols), n = Math.max(1, apis.length), titleH = T.title === 'None' || (T.title === 'Default') ? 0 : 22, pix = Math.max(10, +T.pix || 50), gaps = [];
     { const ds = []; for (let i = 0; i < apis.length - 1; i++){ const p = wellOf(apis[i]), q = wellOf(apis[i + 1]); ds.push(p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0); } const avg = ds.reduce((s, d) => s + d, 0) / (ds.length || 1) || 1; for (const d of ds) gaps.push(T.spacing === 'variable' ? Math.max(24, Math.min(320, d / avg * pix)) : pix); }
     const X0 = []; { let cx = 8; for (let i = 0; i < apis.length; i++){ X0.push(cx); cx += colW + (gaps[i] || 0); } } const W0 = (X0.length ? X0[X0.length - 1] + colW : 0) + 8;
@@ -3471,7 +3480,7 @@ function pjUnpack(buf){
 async function pjGzip(blob){ return await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); }
 async function pjGunzip(buf){ return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
 
-const pjProjectObj = () => { const p = P(); return {name: p.name, key_well: p.key_well, zones: p.zones, zoneMode: p.zoneMode, wells: p.wells}; };
+const pjProjectObj = () => { if (typeof LZ !== 'undefined' && LZ.anyStub()) throw new Error('This basin loads logs on demand, so a project file would miss most logs. Use Database > Save database instead.'); const p = P(); return {name: p.name, key_well: p.key_well, zones: p.zones, zoneMode: p.zoneMode, wells: p.wells}; };
 async function pjSaveWells(name){ const buf = await pjGzip(pjPack({v: 1, project: pjProjectObj(), pts: typeof PTS !== 'undefined' ? PTS.db : {}})); await pjPut('wells:' + name, buf); return buf.byteLength; }
 function pjInstall(o){
   const wells = o.project.wells instanceof Map ? o.project.wells : new Map(Object.entries(o.project.wells || {}));
@@ -3635,14 +3644,16 @@ class PSDB {
   }
   async saveWells(basinId, wells, prog){
     const b = this.cat.basins[basinId]; let i = 0, saved = 0; const batch = [];
-    for (const w of wells){ i++; const sig = this.wellSig(w), old = b.wells[w.api];
-      if (!old || old.sig !== sig){ const ref = await this.put(pjPack(w)); b.wells[w.api] = {...this.wellEntry(w), ref, sig}; saved++; }
+    for (const w of wells){ i++;
+      if (w._lazy && !w._lazy.loaded){ const old = b.wells[w.api]; if (old){ const nh = JSON.stringify([w.name, w.elev, w.lat, w.lon, w.x, w.y, w.tops, w.meta, w.hdr]), oh = JSON.stringify([old.name, old.elev, old.lat, old.lon, old.x, old.y, old.tops, old.meta, old.hdr]); if (nh !== oh){ Object.assign(old, {name: w.name, elev: w.elev, lat: w.lat, lon: w.lon, x: w.x, y: w.y, tops: w.tops || {}, meta: w.meta || {}, hdr: w.hdr || {}}); this.dirty = true; saved++; } } continue; }   // logs not read: only the header can have changed
+      const sig = this.wellSig(w), old = b.wells[w.api];
+      if (!old || old.sig !== sig){ const ref = await this.put(pjPack(w)); b.wells[w.api] = {...this.wellEntry(w), ref, sig}; saved++; if (w._lazy) w._lazy.dsig = LZ.dsig(w); }
       if (prog && (i % 5 === 0 || i === wells.length)){ prog(i / wells.length, 'Saving wells: ' + i + ' of ' + wells.length); await new Promise(r => setTimeout(r, 0)); } }
     this.dirty = true; return saved;
   }
   async loadWells(basinId, apis, prog){
     const b = this.cat.basins[basinId], out = new Map(); let i = 0;
-    for (const api of apis){ const e = b.wells[api]; if (!e) continue; const w = pjUnpack(await this.get(e.ref)); out.set(api, w); i++; if (prog && (i % 5 === 0 || i === apis.length)){ prog(i / apis.length, 'Loading wells: ' + i + ' of ' + apis.length); await new Promise(r => setTimeout(r, 0)); } }
+    for (const api of apis){ const e = b.wells[api]; if (!e) continue; const w = pjUnpack(await this.get(e.ref)); Object.assign(w, {name: e.name, lat: e.lat, lon: e.lon, x: e.x, y: e.y, elev: e.elev, meta: e.meta || w.meta, hdr: e.hdr || w.hdr, tops: e.tops || w.tops}); out.set(api, w); i++; if (prog && (i % 5 === 0 || i === apis.length)){ prog(i / apis.length, 'Loading wells: ' + i + ' of ' + apis.length); await new Promise(r => setTimeout(r, 0)); } }
     return out;
   }
   // light stand-ins for the catalog entries so the Filters box can search the database without reading any logs
@@ -3677,21 +3688,14 @@ function pbar(){ const fill = h('div'), msg = h('div', {class: 'sm muted', style
 function dbChip(){ const c = $('modelchip'); if (!c || !A.db || !A.db.db || !A.db.basinId) return false; try { store.set('ps-lastdb', {name: A.db.db.name, basinId: A.db.basinId, modelId: A.db.modelId}); } catch (e) {} const b = A.db.db.cat.basins[A.db.basinId], m = A.db.modelId && b && b.models[A.db.modelId];
   c.innerHTML = ''; c.append(h('b', {style: 'color:var(--accent);margin-right:6px'}, 'Basin'), (b ? b.name : '') + (m ? ' ▸ ' + m.name : '') + (A.db.db.dirty ? ' *' : '')); c.title = 'Open the database manager'; return true; }
 
-const DB_MEM_LIMIT_MB = 1400;
+const DB_LAZY_MB = 350;   // above this much log data a basin is opened with logs loaded on demand
 const dbEstMB = (b, apis) => (apis || Object.keys(b.wells)).reduce((s, a) => { const e = b.wells[a]; return e && !e.headerOnly ? s + (e.n || 0) * Math.max(1, (e.cv || []).length) * 4 / 1048576 : s; }, 0);
 async function dbOpenBasin(basinId, opts){
   opts = opts || {}; const D = A.db.db, b = D.cat.basins[basinId], pr = opts.prog || (() => {});
   let apis = Object.keys(b.wells); if (opts.useFilter){ const keep = new Set(filtMatches(D.stubs(basinId)).map(w => w.api)); apis = apis.filter(a => keep.has(a)); }
   if (!apis.length) throw new Error('No wells in this basin match.');
-  { const est = dbEstMB(b, apis);
-    if (!opts.force && est > DB_MEM_LIMIT_MB){
-      const fit = []; let acc = 0; for (const a of apis){ const m = dbEstMB(b, [a]); if (acc + m > DB_MEM_LIMIT_MB * .85 && fit.length) break; fit.push(a); acc += m; }
-      const choice = await new Promise(res => { let done = false; const fin = v => { if (!done){ done = true; res(v); } };
-        const dg = dialog('This basin is very large', h('div', {}, h('div', {}, apis.length + ' wells need about ' + Math.round(est) + ' MB of memory for their logs. A browser tab may run out of memory and crash.'), h('div', {class: 'sm muted', style: 'margin-top:8px'}, 'Open the first ' + fit.length + ' wells (about ' + Math.round(acc) + ' MB) and load the rest later, or open everything and risk a crash. You can also cancel and tick \u201conly wells matching the Filters box\u201d to choose a group yourself.')),
-          [{label: 'Open the first ' + fit.length + ' wells', primary: true, run: close => { close(); fin('fit'); }}, {label: 'Open all ' + apis.length + ' anyway', run: close => { close(); fin('all'); }}, {label: 'Cancel', run: close => { close(); fin(null); }}]); new MutationObserver((_, o) => { if (!dg.card.isConnected){ o.disconnect(); fin(null); } }).observe(document.body, {childList: true}); });
-      if (!choice) throw Object.assign(new Error('Open cancelled.'), {name: 'AbortError'});
-      if (choice === 'fit') apis = fit; } }
-  const wells = await D.loadWells(basinId, apis, pr), pts = await D.loadPoints(basinId);
+  const lazy = opts.lazy !== undefined ? opts.lazy : dbEstMB(b, apis) > DB_LAZY_MB;   // big basins open as light stand-ins; logs are read when a well is used
+  LZ.reset(); const wells = lazy ? new Map(apis.map(a => [a, LZ.stubFrom(b.wells[a], basinId)])) : await D.loadWells(basinId, apis, pr), pts = await D.loadPoints(basinId);
   const order = new Map(); for (const w of wells.values()) for (const [t, d] of Object.entries(w.tops || {})){ (order.get(t) || order.set(t, []).get(t)).push(d); }
   const med = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }, forms = [...order.entries()].map(([t, d]) => [t, med(d)]).sort((x, y) => x[1] - y[1]).map(e => e[0]);
   const zones = forms.length > 1 ? autoZones(forms) : []; if (zones.length) ensureBookends(zones);
@@ -3699,9 +3703,10 @@ async function dbOpenBasin(basinId, opts){
   PS.setProject({name: b.name, key_well: key.api, zones, zoneMode: 'auto', wells});
   if (typeof PTS !== 'undefined'){ PTS.db = pts; try { ptsSave(); } catch (e) {} if (typeof applyPoints === 'function') applyPoints(); }
   reinit(); A.db.basinId = basinId; A.db.modelId = null;
+  if (lazy){ try { await LZ.hydrate(key.api, true); if (A.sel && A.sel !== key.api) await LZ.hydrate(A.sel, true); } catch (e) {} bus.emit('curves', null); }
   if (!opts.modelId){ const ms = Object.values(b.models).sort((x, y) => (y.modified || '').localeCompare(x.modified || '')); if (ms.length) opts.modelId = ms[0].id; }
   if (opts.modelId){ const d = await D.loadModel(basinId, opts.modelId); applyModel(d); A.db.modelId = opts.modelId; A.model = {name: d.name || '', sig: ''}; setTimeout(() => { A.model.sig = modelSig(); dbChip(); }, 400); }
-  dbChip(); return wells.size;
+  dbChip(); if (lazy) toast('Opened ' + wells.size + ' wells. Logs are read from the database as you use each well, so memory stays low.', 6000); return wells.size;
 }
 async function dbSaveCurrent(opts){   // wells that changed, points data, and the active model
   opts = opts || {}; const D = A.db.db, bid = A.db.basinId; if (!D || !bid) throw new Error('Open a basin in the database first.');
@@ -3770,6 +3775,46 @@ async function dbStartupOffer(){
   } catch (e) {}
 }
 setTimeout(dbStartupOffer, 1800);
+
+// On-demand logs for big databases. When a basin is too big to hold in memory, every well is opened as a light stand-in (header, tops, curve names and depth range).
+// A well's logs are read from the database file when it is viewed, selected or run, and the oldest ones are dropped again, so memory stays flat however many wells the basin has.
+// Calculated curves are kept only for the wells in view; a run keeps just the small results table for each well.
+const LZ = {cap: 40, on: true, order: [], busy: new Map(), timer: null};
+LZ.isStub = w => !!(w && w._lazy && !w._lazy.loaded);
+LZ.anyStub = () => LZ.on && allWells().some(LZ.isStub);
+const LZ_NAN = new Float32Array(2).fill(NaN);
+LZ.fillStub = (w, e) => {      // put the placeholder (light) data into a well object from its catalog entry
+  w.depth = e.n && Number.isFinite(e.d0) ? Float64Array.from([e.d0, e.d1]) : new Float64Array(0);
+  w.curves = Object.fromEntries((e.cn || []).map(k => [k, LZ_NAN]));
+  w.cv = (e.cv || []).map(m => ({mnem: m, unit: '', desc: '', data: LZ_NAN}));
+};
+LZ.stubFrom = (e, bid) => { const w = {api: e.api, name: e.name, hdr: e.hdr || {}, meta: e.meta || {}, elev: e.elev, tops: {...(e.tops || {})}, x: e.x, y: e.y, lat: e.lat, lon: e.lon, headerOnly: !!e.headerOnly}; LZ.fillStub(w, e); w._lazy = {bid, loaded: false, dsig: ''}; return w; };
+LZ.dsig = w => A.db.db.wellSig({name: '', api: '', elev: 0, lat: 0, lon: 0, tops: {}, meta: {}, hdr: {}, headerOnly: false, depth: w.depth, curves: w.curves, cv: w.cv});
+LZ.pins = () => { const s = new Set([A.sel, P().key_well]); try { const x = A.tabs.xsec; if (x && x.visible && x.current){ const c = x.current(); if (c.length <= 30) c.forEach(a => s.add(a)); } } catch (e) {} if (A.checked.size <= 6) A.checked.forEach(a => s.add(a)); return s; };
+LZ.touch = api => { const i = LZ.order.indexOf(api); if (i >= 0) LZ.order.splice(i, 1); LZ.order.push(api); };
+LZ.evict = (w, force) => {
+  if (!w._lazy || !w._lazy.loaded) return false;
+  if (!force){ try { if (LZ.dsig(w) !== w._lazy.dsig) return false; } catch (e) { return false; } }   // edited logs stay until saved
+  const D = A.db.db, e = D && D.cat.basins[w._lazy.bid] && D.cat.basins[w._lazy.bid].wells[w.api]; if (!e) return false;
+  LZ.fillStub(w, e); w._lazy.loaded = false; ENG().release(w.api); A.full.delete(w.api); const i = LZ.order.indexOf(w.api); if (i >= 0) LZ.order.splice(i, 1); return true;
+};
+LZ.trim = (pins) => { pins = pins || LZ.pins(); let guard = 0; while (LZ.order.length > LZ.cap && guard++ < 500){ const a = LZ.order.find(x => !pins.has(x) && wellOf(x) && wellOf(x)._lazy && wellOf(x)._lazy.loaded); if (!a) break; if (!LZ.evict(wellOf(a))){ LZ.order.splice(LZ.order.indexOf(a), 1); LZ.order.push(a); if (guard > LZ.order.length) break; } } };
+LZ.hydrate = async (api, quiet) => {
+  const w = wellOf(api); if (!w || !w._lazy) return w; if (w._lazy.loaded){ LZ.touch(api); return w; }
+  if (LZ.busy.has(api)) return LZ.busy.get(api);
+  const pr = (async () => {
+    const D = A.db.db, e = D.cat.basins[w._lazy.bid].wells[api]; if (!e) return w;
+    const u = pjUnpack(await D.get(e.ref)); w.depth = u.depth; w.curves = u.curves; w.cv = u.cv; w._lazy.loaded = true; ENG().release(api); A.full.delete(api);
+    try { if (typeof PTS !== 'undefined' && Object.keys(PTS.db).length) applyPoints(w, true); } catch (err) {}
+    w._lazy.dsig = LZ.dsig(w); LZ.touch(api); A.curveVer[api] = (A.curveVer[api] || 0) + 1; LZ.trim();
+    if (!quiet) bus.emit('curves', null); return w; })();
+  LZ.busy.set(api, pr); try { return await pr; } finally { LZ.busy.delete(api); }
+};
+LZ.ensure = async (apis, quiet) => { for (const a of apis) await LZ.hydrate(a, quiet); };
+LZ.need = apis => { if (!LZ.on) return; const miss = apis.filter(a => LZ.isStub(wellOf(a))); if (!miss.length) return; clearTimeout(LZ.timer); LZ.timer = setTimeout(() => { LZ.ensure(miss.slice(0, 40)).catch(e => toast('Could not read logs from the database: ' + e.message, 6000)); }, 0); };
+LZ.afterRun = api => { if (!LZ.on) return; const w = wellOf(api); if (!w || !w._lazy) return; const pins = LZ.pins(); if (pins.has(api)) return; ENG().release(api); A.full.delete(api); LZ.evict(w); };
+LZ.reset = () => { LZ.order = []; };
+bus.on('sel', () => { if (LZ.on && A.sel) LZ.need([A.sel]); }); bus.on('type', () => { if (LZ.on && typeApi()) LZ.need([typeApi()]); });
 
 // Quicklook analysis: preset tables per zone (lithology, salinity, cutoffs) plus well defaults (reservoir type), salt zones and omit-from-map.
 // A preset is a named bundle of the same parameters the detailed pages edit, stored at the zone or default scope.
@@ -4044,9 +4089,9 @@ function wellMeta(w){
     orient: /^h/.test(o) ? 'h' : /^v/.test(o) ? 'v' : lateral > 0 ? 'h' : ''};
 }
 function wellHasLog(w, tok){
-  tok = tok.trim(); if (!tok) return true; if (tok.toLowerCase() === 'core') return (w.cv || []).some(c => /^C_/i.test(c.mnem) && c.data && c.data.some(Number.isFinite));
+  tok = tok.trim(); if (!tok) return true; if (tok.toLowerCase() === 'core') return (w.cv || []).some(c => /^C_/i.test(c.mnem) && c.data && (LZ.isStub(w) || c.data.some(Number.isFinite)));
   const have = new Set([...Object.keys(w.curves || {}), ...(w.cv || []).map(c => String(c.mnem).toUpperCase())]);
-  const alts = FILT_LOGS[tok.toLowerCase()] || [tok.toUpperCase()]; return alts.some(a => have.has(a) && (w.curves[a] ? w.curves[a].some(Number.isFinite) : true));
+  const alts = FILT_LOGS[tok.toLowerCase()] || [tok.toUpperCase()]; return alts.some(a => have.has(a) && (LZ.isStub(w) || (w.curves[a] ? w.curves[a].some(Number.isFinite) : true)));
 }
 const FILT_COMBOS = {'TCombo': ['gr', 'dens_like', 'neutron_like', 'res_like'], 'QCombo': ['gr', 'dens_like', 'neutron_like', 'res_like', 'dt'], 'Core': ['core']};
 const filtLogToks = () => { const f = A.filt; return f.logs === 'None' ? [] : FILT_COMBOS[f.logs] || f.logTxt.split(/[,\s;]+/).filter(Boolean); };
@@ -6138,12 +6183,13 @@ function ptsAdd(name, tbl, append){
     for (const r of db.rows) while (r.v.length < db.cols.length) r.v.push(null); db.saved = new Date().toISOString(); }
   ptsSave(); return applyPoints();
 }
-function applyPoints(){
+function applyPoints(only, quiet){   // only: a single well object (used when its logs are read on demand)
   let matched = new Set(), unmatched = new Set(), ncurves = 0;
-  for (const w of allWells()){ const cv = CV.list(w); for (let i = cv.length - 1; i >= 0; i--) if (cv[i].pts) cv.splice(i, 1); }
+  const list = only ? [only] : allWells().filter(w => !(typeof LZ !== 'undefined' && LZ.isStub(w)));
+  for (const w of list){ const cv = CV.list(w); for (let i = cv.length - 1; i >= 0; i--) if (cv[i].pts) cv.splice(i, 1); }
   for (const [dn, db] of Object.entries(PTS.db)){
     const byWell = new Map();
-    for (const r of db.rows){ const w = ptsMatchWell(r.api); if (!w){ unmatched.add(r.api); continue; } matched.add(w.api); (byWell.get(w) || byWell.set(w, []).get(w)).push(r); }
+    for (const r of db.rows){ const w = ptsMatchWell(r.api); if (!w){ unmatched.add(r.api); continue; } if (only ? w !== only : (typeof LZ !== 'undefined' && LZ.isStub(w))) continue; matched.add(w.api); (byWell.get(w) || byWell.set(w, []).get(w)).push(r); }
     for (const [w, rs] of byWell){ const d = w.depth, n = d.length; if (!n) continue; const step = n > 1 ? (d[n - 1] - d[0]) / (n - 1) : 1;
       db.cols.forEach((c, k) => {
         const sum = new Float64Array(n), cnt = new Uint16Array(n); let any = false;
@@ -6153,8 +6199,8 @@ function applyPoints(){
         let mn = c.name; if (CV.list(w).some(x => x.mnem === mn && !x.pts)) mn += '_PT'; const ex = CV.list(w).find(x => x.mnem === mn && x.pts);
         if (ex){ for (let i = 0; i < n; i++) if (Number.isFinite(data[i])) ex.data[i] = data[i]; return; }
         CV.list(w).push({mnem: mn, unit: c.unit, desc: 'Point data (' + dn + ')', data, pts: dn}); ncurves++; }); } }
-  for (const w of allWells()){ A.curveVer[w.api] = (A.curveVer[w.api] || 0) + 1; A.full.delete(w.api); }
-  bus.emit('curves', null); return {wells: matched.size, unmatched: [...unmatched], curves: ncurves};
+  for (const w of list){ A.curveVer[w.api] = (A.curveVer[w.api] || 0) + 1; A.full.delete(w.api); }
+  if (!quiet) bus.emit('curves', null); return {wells: matched.size, unmatched: [...unmatched], curves: ncurves};
 }
 
 function uploadPointsDialog(){
