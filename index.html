@@ -2294,7 +2294,7 @@ regTab('wellist', 'Well List', () => {
 
 // ---------------- CPI Params ----------------
 regTab('params', 'CPI Params', () => {
-  const T = {zone: '*', api: '*', toChecked: false, res: {}, open: {}}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), body = h('div', {class: 'grow'}); el.append(body, filtersBox());
+  const T = {zone: '*', api: '*', toChecked: false, res: {}, open: {}}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), body = h('div', {class: 'grow'}); el.append(body, filtersBox(), qcBox());
   const sect = (t, node) => h('div', {}, h('div', {class: 'sect'}, t), node);
   async function resolve(){ const q = new URLSearchParams({api: T.api === '*' ? '' : T.api, zone: T.zone === '*' ? '' : T.zone}); T.res = await (await fetch('/api/params/resolved?' + q)).json(); }
   async function put(param, value){
@@ -3815,6 +3815,70 @@ LZ.need = apis => { if (!LZ.on) return; const miss = apis.filter(a => LZ.isStub(
 LZ.afterRun = api => { if (!LZ.on) return; const w = wellOf(api); if (!w || !w._lazy) return; const pins = LZ.pins(); if (pins.has(api)) return; ENG().release(api); A.full.delete(api); LZ.evict(w); };
 LZ.reset = () => { LZ.order = []; };
 bus.on('sel', () => { if (LZ.on && A.sel) LZ.need([A.sel]); }); bus.on('type', () => { if (LZ.on && typeApi()) LZ.need([typeApi()]); });
+
+// QC data section (Project Setup > CPI Params): wells missing a strat-column top, and wells missing GR, ResD, NPHI or RHOB over any strat-column zone.
+// Each well is re-checked whenever its tops, logs, the strat column or the coverage setting change, so a well drops out of the lists as soon as it is fixed.
+const QC = {res: new Map(), open: store.get('ps-qcopen', false), minCov: store.get('ps-qccov', 50), show: {}, busy: null, curves: [['GR', 'GR'], ['ResD', 'RESD'], ['NPHI', 'NPHI'], ['RHOB', 'RHOB']]};
+QC.zones = () => P().zones.filter(z => !z.auto && z.on !== false).map(normZone);
+QC.zsig = () => JSON.stringify(QC.zones().map(z => [z.name, z.tops, z.bmode, z.bottoms, z.thick]));
+QC.sigOf = w => QC.zsig() + '|' + JSON.stringify(w.tops || {}) + '|' + (A.curveVer[w.api] || 0) + '|' + QC.minCov + '|' + (w.depth ? w.depth.length : 0);
+QC.topsMissing = w => QC.zones().filter(z => !(z.tops || []).some(t => Number.isFinite((w.tops || {})[t]))).map(z => z.name);
+QC.logsMissing = w => {   // {curve: [zone names]} for zones the well has; a curve is missing when valid data covers less than the minimum share of the zone
+  const out = {}; for (const [lab] of QC.curves) out[lab] = []; const d = w.depth, n = d ? d.length : 0, step = n > 1 ? (d[n - 1] - d[0]) / (n - 1) : 0;
+  for (const r of resolveZones(w, P().zones)){ if (r.zone.auto) continue; const [t, b] = r.range;
+    for (const [lab, key] of QC.curves){ const arr = (w.curves || {})[key] || (CV.get(w, key) || {}).data; let cov = 0;
+      if (arr && n > 1 && step > 0){ const i0 = lowerB(d, t), i1 = Math.min(n, lowerB(d, b)); let c = 0; for (let i = i0; i < i1; i++) if (Number.isFinite(arr[i])) c++; cov = c / Math.max(1, (b - t) / step); }
+      if (cov * 100 < QC.minCov) out[lab].push(r.name); } }
+  return out;
+};
+QC.update = () => {   // tops for every well (cheap); logs for wells whose data is in memory and has changed since the last check
+  const wells = wellsArr(), live = new Set(wells.map(w => w.api)); for (const k of [...QC.res.keys()]) if (!live.has(k)) QC.res.delete(k);
+  for (const w of wells){ let r = QC.res.get(w.api); if (!r) QC.res.set(w.api, r = {logs: null, sig: ''}); r.tops = QC.topsMissing(w); const s = QC.sigOf(w);
+    if (r.sig !== s && !LZ.isStub(w)){ r.logs = QC.logsMissing(w); r.sig = s; r.nolog = w.headerOnly || !(w.depth && w.depth.length > 2); }
+    else if (r.sig !== s && !r.logs) r.logs = null; r.stale = r.sig !== s; }
+};
+QC.scan = async (prog) => {   // read logs of wells not yet checked (one at a time, freeing each) so the log check covers the whole basin
+  const todo = wellsArr().filter(w => { const r = QC.res.get(w.api); return LZ.isStub(w) && (!r || r.stale || !r.logs); }); let i = 0;
+  for (const w of todo){ i++; try { await LZ.hydrate(w.api, true); const r = QC.res.get(w.api) || {}; r.logs = QC.logsMissing(w); r.sig = QC.sigOf(w); r.stale = false; r.nolog = !(w.depth && w.depth.length > 2); r.tops = QC.topsMissing(w); QC.res.set(w.api, r); LZ.afterRun(w.api); } catch (e) {}
+    if (prog && (i % 3 === 0 || i === todo.length)){ prog(i / todo.length, 'Checking logs: ' + i + ' of ' + todo.length); await new Promise(r => setTimeout(r, 0)); } }
+};
+const qcCsv = (name, rows) => lasDownload((P().name || 'project').replace(/[^\w.-]+/g, '_') + '_' + name + '.csv', rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\r\n'));
+const qcShow = apis => { if (!apis.length) return; setChecked(new Set(apis), apis); const x = getTab('xsec'); x.mode = 'checked'; x.flat = 'None'; bus.emit('xsec'); focusTab('xsec'); x.invalidate(); if (apis.length > 25) toast('Showing the first wells that fit; the cross section holds about 25 wells at a time. Use the CSV for the full list.', 6000); };
+function qcBox(){
+  const box = h('div', {class: 'filtbox', style: 'max-height:50%'}), nm = a => (wellOf(a) || {}).name || a; let timer = null;
+  const wellsWith = f => wellsArr().filter(w => { const r = QC.res.get(w.api); return r && f(r, w); });
+  const line = (label, apis, onCsv) => h('div', {style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0'}, h('span', {style: 'flex:1;min-width:120px'}, label),
+    h('button', {class: 'sm', disabled: !apis.length, title: 'Check these wells and show them in the Cross Section tab', onclick: () => qcShow(apis)}, 'Show in cross section'), h('button', {class: 'sm', disabled: !apis.length, title: 'Download a CSV of these API numbers', onclick: onCsv}, 'CSV'));
+  const draw = () => {
+    box.innerHTML = ''; const head = h('div', {class: 'sect', style: 'cursor:pointer', onclick: () => { QC.open = !QC.open; store.set('ps-qcopen', QC.open); draw(); }}, (QC.open ? '▾ ' : '▸ ') + 'QC data'); box.append(head); if (!QC.open) return;
+    QC.update(); const wells = wellsArr(), zn = QC.zones().map(z => z.name), body = h('div', {style: 'padding:0 8px 8px'}); box.append(body);
+    if (!wells.length){ body.append(h('div', {class: 'sm muted'}, 'Load wells to run the QC checks.')); return; }
+    if (!zn.length){ body.append(h('div', {class: 'sm muted'}, 'The strat column has no zones yet, so there is nothing to check against.')); return; }
+    // 1. tops
+    const mt = wellsWith(r => r.tops.length), one = mt.filter(w => QC.res.get(w.api).tops.length === 1);
+    body.append(h('div', {style: 'font-weight:600;margin:6px 0 2px'}, 'Missing tops'));
+    body.append(line(mt.length ? mt.length + ' of ' + wells.length + ' wells are missing a strat-column top (' + one.length + ' missing just one).' : 'Every well has all ' + zn.length + ' strat-column tops.', mt.map(w => w.api), () => qcCsv('qc_missing_tops_api_list', [['API', 'Well', 'Missing tops'], ...mt.map(w => [w.api, w.name, QC.res.get(w.api).tops.join('; ')])])));
+    if (mt.length){ const byTop = {}; for (const w of mt) for (const t of QC.res.get(w.api).tops) byTop[t] = (byTop[t] || 0) + 1;
+      for (const z of zn) if (byTop[z]) body.append(line('  ' + z + ': ' + byTop[z] + ' well' + (byTop[z] === 1 ? '' : 's'), mt.filter(w => QC.res.get(w.api).tops.includes(z)).map(w => w.api), () => qcCsv('qc_missing_top_' + z.replace(/\W+/g, '_') + '_api_list', [['API', 'Well', 'Missing top'], ...mt.filter(w => QC.res.get(w.api).tops.includes(z)).map(w => [w.api, w.name, z])]))); }
+    // 2. logs
+    body.append(h('div', {style: 'font-weight:600;margin:12px 0 2px'}, 'Missing log data (GR, ResD, NPHI and RHOB over every zone)'));
+    const unsc = wells.filter(w => { const r = QC.res.get(w.api); return !r || !r.logs || r.stale; }), prog = h('div', {class: 'sm muted'});
+    const cov = h('input', {type: 'number', min: 1, max: 100, value: QC.minCov, style: 'width:58px', onchange: e => { const v = +e.target.value; QC.minCov = v > 0 && v <= 100 ? v : 50; store.set('ps-qccov', QC.minCov); draw(); }});
+    body.append(h('div', {class: 'sm', style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:2px 0'}, 'A curve counts as present when it covers at least', cov, '% of the zone.'));
+    if (unsc.length) body.append(h('div', {style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0'}, h('span', {class: 'sm'}, unsc.length + ' wells have not been checked yet (their logs are not loaded).'),
+      h('button', {class: 'primary sm', disabled: !!QC.busy, onclick: async () => { QC.busy = true; try { await QC.scan((f, t) => { prog.textContent = t; }); } catch (e) { toast(e.message || String(e)); } QC.busy = null; draw(); }}, 'Check logs'), prog));
+    const miss = wellsWith(r => r.logs && Object.values(r.logs).some(a => a.length));
+    const detail = w => { const r = QC.res.get(w.api); return QC.curves.filter(([l]) => r.logs[l].length).map(([l]) => l + ' (' + (r.logs[l].length === zn.length ? 'all zones' : r.logs[l].join(', ')) + ')').join('; '); };
+    body.append(line(miss.length ? miss.length + ' wells are missing at least one of these curves over a zone.' : (unsc.length ? 'Nothing found so far.' : 'All checked wells have GR, ResD, NPHI and RHOB over every zone.'), miss.map(w => w.api), () => qcCsv('qc_missing_logs_api_list', [['API', 'Well', 'Missing curves (zones)'], ...miss.map(w => [w.api, w.name, detail(w)])])));
+    for (const [lab] of QC.curves){ const ws = miss.filter(w => QC.res.get(w.api).logs[lab].length), byZ = {}; for (const w of ws) for (const z of QC.res.get(w.api).logs[lab]) byZ[z] = (byZ[z] || 0) + 1;
+      body.append(line('  ' + lab + ': ' + ws.length + ' well' + (ws.length === 1 ? '' : 's') + (ws.length ? '  —  ' + zn.filter(z => byZ[z]).map(z => z + ' ' + byZ[z]).join(', ') : ''), ws.map(w => w.api), () => qcCsv('qc_missing_' + lab.toLowerCase() + '_api_list', [['API', 'Well', 'Zones missing ' + lab], ...ws.map(w => [w.api, w.name, QC.res.get(w.api).logs[lab].join('; ')])]))); }
+    const nl = wells.filter(w => { const r = QC.res.get(w.api); return r && r.logs && r.nolog; }); if (nl.length) body.append(h('div', {class: 'sm muted', style: 'margin-top:4px'}, nl.length + ' of these wells have no logs at all.'));
+    body.append(h('div', {class: 'sm muted', style: 'margin-top:6px'}, 'These lists update by themselves: a well drops out once its tops or logs are fixed.'));
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (QC.open && !QC.busy) draw(); }, 400); };
+  for (const e of ['project', 'curves', 'done', 'wellsets', 'params']) bus.on(e, later);
+  draw(); return box;
+}
 
 // Quicklook analysis: preset tables per zone (lithology, salinity, cutoffs) plus well defaults (reservoir type), salt zones and omit-from-map.
 // A preset is a named bundle of the same parameters the detailed pages edit, stored at the zone or default scope.
