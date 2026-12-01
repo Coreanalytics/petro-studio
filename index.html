@@ -2212,7 +2212,8 @@ function buildTop(){
       {label: (A.runScope === 'page' ? '\u2713 ' : '') + 'Run only the current analysis', run: () => { A.runScope = A.runScope === 'page' ? 'all' : 'page'; store.set('ps-runscope', A.runScope); toast(A.runScope === 'page' ? 'Runs now compute only the analysis page you are on (and its inputs), nothing downstream.' : 'Runs now compute every analysis.'); if (A.runScope === 'all') runAll('Run all analyses', true, null); }},
       {label: 'Run all analyses now', run: () => runAll('Run all analyses', true, null)}, '-',
       {label: u ? 'Undo curve edit: ' + u : 'Undo curve edit', dis: !u, key: 'Ctrl+Z', run: undoCurve}, '-',
-      {label: 'Edit well header and tops…', dis: !allWells().length, run: () => editWellDialog(A.sel)}, '-',
+      {label: 'Edit well header and tops…', dis: !allWells().length, run: () => editWellDialog(A.sel)},
+      {label: 'Remove checked wells…', dis: !allWells().length, run: () => removeWellsDialog()}, '-',
       {label: 'Well sets (subsets)…', run: () => setsDialog(A.activeSetName)}, '-',
       {label: 'Clear all parameter edits', run: async () => { PS.state.store = new ParamStore(); PS.state.engine.store = PS.state.store; bus.emit('params'); runAll('Run'); toast('All parameter overrides cleared.'); }},
       {label: 'Clear map value edits', dis: !A.overrides.size, run: () => { A.overrides.clear(); A.dataVer++; bus.emit('rows'); }},
@@ -2251,7 +2252,7 @@ const propSel = (val, on) => sel(PROP_ORDER.map(k => [k, PROPERTIES[k][0] + (PRO
 regTab('wellist', 'Well List', () => {
   const T = {page: 0, q: '', size: 50}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'});
   const qi = h('input', {placeholder: 'Filter wells…', style: 'flex:1;min-width:80px', oninput: () => { T.q = qi.value.toLowerCase(); T.page = 0; T.draw(); }}), cnt = h('span', {class: 'muted sm'}), setHost = h('span', {style: 'display:inline-flex;gap:4px'});
-  const bar = h('div', {class: 'bar'}, qi, setHost, h('button', {title: 'Check every listed well', onclick: () => { const s = new Set(A.checked); for (const w of T.rows) s.add(w.api); setChecked(s); }}, 'All'), h('button', {title: 'Uncheck all wells', onclick: () => setChecked(new Set())}, 'None'), h('button', {title: 'Edit the selected well header and tops', onclick: () => editWellDialog(A.sel)}, 'Edit…'), cnt);
+  const bar = h('div', {class: 'bar'}, qi, setHost, h('button', {title: 'Check every listed well', onclick: () => { const s = new Set(A.checked); for (const w of T.rows) s.add(w.api); setChecked(s); }}, 'All'), h('button', {title: 'Uncheck all wells', onclick: () => setChecked(new Set())}, 'None'), h('button', {title: 'Edit the selected well header and tops', onclick: () => editWellDialog(A.sel)}, 'Edit…'), h('button', {title: 'Remove the checked wells (or the selected well) with their logs, header and tops', onclick: () => removeWellsDialog()}, 'Remove…'), cnt);
   const body = h('div', {class: 'grow'}), pager = h('div', {class: 'pager'}); el.append(bar, body, pager); T.el = el;
   T.draw = () => {
     setHost.innerHTML = ''; setHost.append(sel([['', 'All wells'], ...A.wellSets.map(s => [s.name, s.name + ' (' + s.apis.length + ')'])], A.activeSetName, v => activateSet(v || null)), h('button', {title: 'Make, edit or paste a subset of wells', onclick: () => setsDialog(A.activeSetName)}, 'Sets…'));
@@ -4116,6 +4117,38 @@ function editWellDialog(api0){
     for (const t of Object.values(A.tabs)) if (t.invalidate) t.invalidate();
     toast('Saved ' + w.name + (changedTops ? ' (tops updated, recomputing)' : '') + '.');
   }}]);
+}
+
+// ---- Remove wells (logs, header and tops with them) from the project and, when a basin is open, from the database
+function removeWellsDialog(apisIn){
+  const p = P(); let apis = (apisIn && apisIn.length ? apisIn : A.checked.size ? [...A.checked] : A.sel ? [A.sel] : []).filter(a => p.wells.has(a));
+  if (!apis.length) return toast('Check the wells to remove in the Well List first.');
+  const nm = apis.slice(0, 6).map(a => wellOf(a).name).join(', ') + (apis.length > 6 ? ' and ' + (apis.length - 6) + ' more' : '');
+  const inDb = A.db && A.db.db && A.db.basinId ? A.db.db.cat.basins[A.db.basinId] : null, core = h('input', {type: 'checkbox', checked: true});
+  const hasCore = typeof PTS !== 'undefined' && Object.values(PTS.db).some(d => d.rows.some(r => { const w = ptsMatchWell(r.api); return w && apis.includes(w.api); }));
+  dialog('Remove ' + apis.length + ' well' + (apis.length === 1 ? '' : 's') + '?', h('div', {},
+    h('div', {style: 'margin-bottom:8px'}, nm), h('div', {class: 'sm muted'}, 'This removes each well’s logs, header and tops from this project' + (inDb ? ' and from the open basin "' + inDb.name + '" in the database file' : '') + '. ' + (inDb ? 'The database is saved right away, so it cannot be undone except from a backup copy of the file.' : 'Save the project to keep the change.')),
+    hasCore ? h('label', {style: 'display:flex;gap:6px;align-items:center;margin-top:8px'}, core, 'Also remove their core data (points rows)') : null),
+    [{label: 'Remove wells', primary: true, run: close => { close(); doRemoveWells(apis, hasCore && core.checked); }}]);
+}
+async function doRemoveWells(apis, withCore){
+  const p = P(), set = new Set(apis);
+  if (withCore && typeof PTS !== 'undefined'){ for (const db of Object.values(PTS.db)) db.rows = db.rows.filter(r => { const w = ptsMatchWell(r.api); return !(w && set.has(w.api)); }); try { ptsSave(); } catch (e) {} }
+  for (const a of apis){ ENG().invalidate(a); p.wells.delete(a); delete A.curveVer[a]; A.full.delete(a); if (A.topEdits) delete A.topEdits[a]; }
+  for (const st of [PS.state.store, ...(typeof subs === 'function' ? subs().map(m => m.st) : [])]) if (st && st.rows){ for (const k of [...st.rows.keys()]) if (set.has(k.split('\u0001')[0])) st.rows.delete(k); st.version++; }
+  for (const k of [...PS.state.rows.keys()]) if (set.has(k.split('|')[0])) PS.state.rows.delete(k);
+  for (const k of [...A.overrides.keys()]) if (set.has(String(k).split('\u0001')[0])) A.overrides.delete(k);
+  for (const s of A.wellSets) s.apis = s.apis.filter(a => !set.has(a));
+  if (A.activeSet) A.activeSet = new Set([...A.activeSet].filter(a => !set.has(a)));
+  if (set.has(p.key_well)) p.key_well = [...p.wells.keys()][0] || null;
+  A.checked = new Set([...A.checked].filter(a => !set.has(a))); A.order = A.order.filter(a => !set.has(a)); if (!p.wells.has(A.sel)) A.sel = p.key_well;
+  if (typeof applySetFilter === 'function') applySetFilter(); if (typeof rebuildAll === 'function') rebuildAll();
+  for (const t of Object.values(A.tabs)) if (t.reset && ['wellist'].includes(t.id)) t.reset();
+  if (typeof applyPoints === 'function' && typeof PTS !== 'undefined' && Object.keys(PTS.db).length) applyPoints();
+  subBump(); A.win = null; bus.emit('wellsets'); bus.emit('project'); bus.emit('type'); bus.emit('sel'); bus.emit('checked'); drawTypeBox(); runAll('Removed ' + apis.length + ' well' + (apis.length === 1 ? '' : 's'));
+  let msg = 'Removed ' + apis.length + ' well' + (apis.length === 1 ? '' : 's') + ' (logs, header, tops).';
+  if (A.db && A.db.db && A.db.basinId){ try { const b = A.db.db.cat.basins[A.db.basinId]; for (const a of apis) delete b.wells[a]; A.db.db.dirty = true; await dbSaveCurrent({}); msg += ' Database updated.'; } catch (e) { msg += ' The database could not be saved: ' + e.message; } }
+  toast(msg, 6000);
 }
 
 // Crossplot overlays from the root config (trendOverlay, paramOverlay, paramExpressionOverlay) and the crossplot library (crossplotConfig).
