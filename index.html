@@ -2023,6 +2023,14 @@ function ordering(apis, mode){
       if (after < before - 1e-9){ tour.splice(i + 1, j - i, ...tour.slice(i + 1, j + 1).reverse()); imp = true; } } } }
   return tour.map(w => w.api);
 }
+// Select on the map (and in the Well List) the wells a cross section mode uses: All = every well, Active = the wells of the cross section builder section.
+function xsecSelect(mode, order){
+  let apis;
+  if (mode === 'all') apis = xsecWells('all', order || 'serp');
+  else if (String(mode).startsWith('sec:')) apis = xsecWells(mode);
+  else if (mode === 'active'){ const s = (A.sections || [])[A.sections.length - 1]; apis = s ? s.apis.filter(a => wellOf(a)) : null; }
+  if (apis) setChecked(new Set(apis), apis);
+}
 function xsecWells(mode, order){
   // mode: 'all' (every well, ordered by the method), 'checked' (wells checked on the map or list), 'manual', or 'sec:NAME' (a section from the cross section builder).
   // order: 'serp' (Serpentine), 'greedy' or 'chris' (Christofides).
@@ -2601,7 +2609,7 @@ regTab('map', 'Map', () => {
         h('div', {style: 'display:flex;gap:8px;align-items:center;margin:4px 0'}, h('span', {class: 'sm'}, 'Percentile:'), num(m.pct, v => setM('pct', Math.max(50, Math.min(100, +v || 98))), {disabled: m.rmode !== 'percentile', min: 50, max: 100, step: 1})), bar,
         h('div', {style: 'display:flex;gap:8px;align-items:center;margin:4px 0'}, h('span', {class: 'sm'}, 'Opacity:'), num(m.opacity, v => { m.opacity = Math.max(.1, Math.min(1, +v || .6)); saveM(); T.invalidate(); T.syncGear(); }, {min: .1, max: 1, step: .05}), chk('Invert polarity', 'invert')),
         chk('Show contours', 'contours'), m.contours ? h('div', {style: 'margin-left:18px'}, radio('cmode', m.cmode, [['auto', 'Auto'], ['custom', 'Custom']], v => setM('cmode', v)), m.cmode === 'custom' ? h('div', {class: 'sm', style: 'margin:3px 0'}, 'Step ', num(m.cstep, v => setM('cstep', v), {min: 0, step: 'any'})) : null, chk('Show contour labels', 'clabels')) : null, chk('Crop', 'crop'), chk('Flag spatial outliers', 'flagqc')),
-      hdr('xs', 'Cross Sections', h('div', {style: 'margin:3px 0'}, h('span', {class: 'sm'}, 'Show '), radio('xsec', m.xsec, [['active', 'Active'], ['all', 'All'], ['none', 'None']], v => setM('xsec', v))), h('div', {class: 'sm muted'}, A.sections.length ? A.sections.length + ' saved section' + (A.sections.length > 1 ? 's' : '') + ': ' + A.sections.map(s => s.name).join(', ') : 'No saved sections yet.'), h('button', {style: 'margin-top:4px', title: 'Pick wells, set their order, name and save a cross section', onclick: () => sectionDialog(getTab('xsec'))}, 'Cross section builder\u2026')),
+      hdr('xs', 'Cross Sections', h('div', {style: 'margin:3px 0'}, h('span', {class: 'sm'}, 'Show '), radio('xsec', m.xsec, [['active', 'Active'], ['all', 'All'], ['none', 'None']], v => { setM('xsec', v); if (v === 'all' || v === 'active'){ const xt = getTab('xsec'); if (v === 'all'){ xt.mode = 'all'; xsecSelect('all', xt.order); } else { if (!String(xt.mode).startsWith('sec:') && A.sections.length) xt.mode = 'sec:' + A.sections[A.sections.length - 1].name; xsecSelect(xt.mode); } bus.emit('xsec'); xt.invalidate(); } })), h('div', {class: 'sm muted'}, A.sections.length ? A.sections.length + ' saved section' + (A.sections.length > 1 ? 's' : '') + ': ' + A.sections.map(s => s.name).join(', ') : 'No saved sections yet.'), h('button', {style: 'margin-top:4px', title: 'Pick wells, set their order, name and save a cross section', onclick: () => sectionDialog(getTab('xsec'))}, 'Cross section builder\u2026')),
       hdr('op', 'Options', h('div', {style: 'display:flex;gap:8px;align-items:center;margin:3px 0'}, h('span', {class: 'sm'}, 'Base map'), sel([['grid', 'Grid'], ['blank', 'Blank'], ...Object.entries(BASES).map(([k, b]) => [k, b.label])], m.base, v => { T.gsess = (T.gsess && BASES[v] && BASES[v].google === T.gsess.type) ? T.gsess : null; setM('base', v); }, {style: 'flex:1;min-width:0'})),
         BASES[m.base] && BASES[m.base].google ? h('div', {class: 'mman', style: 'grid-template-columns:1fr'}, h('label', {}, 'Google Maps Tiles API key', h('input', {type: 'password', value: store.get('ps-gkey', ''), placeholder: 'AIza…', onchange: e => { store.set('ps-gkey', e.target.value.trim()); }})), h('button', {onclick: gConnect}, T.gsess && T.gsess.type === BASES[m.base].google ? 'Reconnect' : 'Connect'), h('div', {class: 'sm muted'}, 'Needs your own key with the Map Tiles API enabled in Google Cloud. The key stays in this browser and is not saved in project text.')) : null,
         h('div', {style: 'margin:3px 0'}, chip('boundaries', 'Boundaries'), chip('roads', 'Roads'), chip('labels', 'Labels'), chip('places', 'Places'), chip('water', 'Water')), chk('Muted', 'muted'), chk('Well names', 'labels'),
@@ -2961,8 +2969,8 @@ regTab('xsec', 'Cross Section', () => {
     bar.innerHTML = ''; bar.style.cssText = 'display:flex;gap:8px;align-items:flex-end;justify-content:flex-end;flex-wrap:wrap;padding:8px 8px 4px';
     const flats = [['None', 'None'], ...[...new Set(wellsArr().flatMap(w => Object.keys(w.tops)))].map(k => [k, k])];
     if (['serp', 'greedy', 'chris'].includes(T.mode)){ T.order = T.mode; T.mode = 'checked'; }
-    bar.append(field('Cross section', sel(modeOpts(), T.mode, v => { T.mode = v; bus.emit('xsec'); T.invalidate(); drawBar(); }), h('button', {class: 'xg', title: 'Build, name and save a cross section by well', onclick: () => sectionDialog(T)}, svgi('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12l2-1-2-4-2 1-2-1-1-2h-4l-1 2-2 1-2-1-2 4 2 1v2l-2 1 2 4 2-1 2 1 1 2h4l1-2 2-1 2 1 2-4-2-1z'))),
-      ...(['all', 'checked'].includes(T.mode) ? [field('Order wells by', sel([['serp', 'Serpentine'], ['greedy', 'Greedy'], ['chris', 'Christofides']], T.order, v => { T.order = v; bus.emit('xsec'); T.invalidate(); }))] : []),
+    bar.append(field('Cross section', sel(modeOpts(), T.mode, v => { T.mode = v; if (v === 'all' || v.startsWith('sec:')) xsecSelect(v, T.order); bus.emit('xsec'); T.invalidate(); drawBar(); }), h('button', {class: 'xg', title: 'Build, name and save a cross section by well', onclick: () => sectionDialog(T)}, svgi('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19 12l2-1-2-4-2 1-2-1-1-2h-4l-1 2-2 1-2-1-2 4 2 1v2l-2 1 2 4 2-1 2 1 1 2h4l1-2 2-1 2 1 2-4-2-1z'))),
+      ...(['all', 'checked'].includes(T.mode) ? [field('Order wells by', sel([['serp', 'Serpentine'], ['greedy', 'Greedy'], ['chris', 'Christofides']], T.order, v => { T.order = v; if (T.mode === 'all') xsecSelect('all', v); bus.emit('xsec'); T.invalidate(); }))] : []),
       field('Plot', sel(Object.keys(XTL), T.plot, v => { T.plot = v; T.tracks = null; T.syncGear(); T.invalidate(); })),
       field('Flatten on', sel(flats, T.flat, v => { T.flat = v; T.win = null; T.invalidate(); }), h('button', {class: 'xg', title: 'Fit the depth window', onclick: () => { A.win = null; T.win = null; T.invalidate(); }}, '↻')),
       field('Depth', sel(['MD', 'TVD', 'TVDSS'], A.depthMode, v => { A.depthMode = v; A.win = null; T.win = null; bus.emit('win'); T.invalidate(); })),
@@ -3058,7 +3066,7 @@ XB.draw = () => {
   if (!A.sections.length) saved.append(h('div', {class: 'sm muted'}, 'No saved sections yet.'));
   A.sections.forEach(sc => saved.append(h('div', {style: 'display:flex;gap:6px;align-items:center;padding:2px 0;font-size:12px' + (XB.editing === sc.name ? ';font-weight:700' : '')}, h('span', {style: 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'}, sc.name + ' (' + sc.apis.length + ')'),
     h('button', {title: 'Edit this section: load it into the builder', onclick: () => { XB.name = sc.name; XB.apis = [...sc.apis]; XB.editing = sc.name; XB.changed(); }}, 'Edit'),
-    h('button', {title: 'Show this section in the Cross Section tab', onclick: () => { xt().mode = 'sec:' + sc.name; bus.emit('xsec'); xt().invalidate(); focusTab('xsec'); }}, 'Show'),
+    h('button', {title: 'Show this section in the Cross Section tab', onclick: () => { xt().mode = 'sec:' + sc.name; xsecSelect(xt().mode); bus.emit('xsec'); xt().invalidate(); focusTab('xsec'); }}, 'Show'),
     h('button', {title: 'Delete this section', onclick: () => { A.sections = A.sections.filter(q => q !== sc); saveSections(); if (xt().mode === 'sec:' + sc.name) xt().mode = 'serp'; if (XB.editing === sc.name) XB.editing = null; bus.emit('xsec'); xt().invalidate(); XB.changed(); }}, '×'))));
   const save = () => { const nm = XB.name.trim(); if (!nm) return toast('Name the section first.'); if (XB.apis.length < 2) return toast('Ctrl+click at least two wells on the map.');
     const clash = A.sections.find(q => q.name === nm && q.name !== XB.editing); if (clash && !confirm2(nm)) return;
