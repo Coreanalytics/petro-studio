@@ -161,6 +161,7 @@ pre.las{margin:0;padding:8px;font:12px/1.35 ui-monospace,Consolas,monospace;whit
 /* filters box */
 .filtbox{flex:none;max-height:55%;overflow:auto;border-top:1px solid var(--line)}
 .filtbox .filtwide{width:100%;box-sizing:border-box}
+.filtbox .filtbox{max-height:none;overflow:visible;border-top:0}
 .dual{position:relative;height:22px;margin-top:4px}
 .dual input[type=range]{position:absolute;left:0;width:100%;margin:0;top:0;pointer-events:none;background:none;-webkit-appearance:none;appearance:none;height:22px}
 .dual input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--accent);border-radius:2px}
@@ -2294,7 +2295,7 @@ regTab('wellist', 'Well List', () => {
 
 // ---------------- CPI Params ----------------
 regTab('params', 'CPI Params', () => {
-  const T = {zone: '*', api: '*', toChecked: false, res: {}, open: {}}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), body = h('div', {class: 'grow'}); el.append(body, filtersBox(), qcBox());
+  const T = {zone: '*', api: '*', toChecked: false, res: {}, open: {}}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), body = h('div', {class: 'grow'}); el.append(body, h('div', {class: 'filtbox', style: 'max-height:75%'}, qcBox(), filtersBox()));
   const sect = (t, node) => h('div', {}, h('div', {class: 'sect'}, t), node);
   async function resolve(){ const q = new URLSearchParams({api: T.api === '*' ? '' : T.api, zone: T.zone === '*' ? '' : T.zone}); T.res = await (await fetch('/api/params/resolved?' + q)).json(); }
   async function put(param, value){
@@ -3845,7 +3846,7 @@ QC.scan = async (prog) => {   // read logs of wells not yet checked (one at a ti
 const qcCsv = (name, rows) => lasDownload((P().name || 'project').replace(/[^\w.-]+/g, '_') + '_' + name + '.csv', rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\r\n'));
 const qcShow = apis => { if (!apis.length) return; setChecked(new Set(apis), apis); const x = getTab('xsec'); x.mode = 'checked'; x.flat = 'None'; bus.emit('xsec'); focusTab('xsec'); x.invalidate(); if (apis.length > 25) toast('Showing the first wells that fit; the cross section holds about 25 wells at a time. Use the CSV for the full list.', 6000); };
 function qcBox(){
-  const box = h('div', {class: 'filtbox', style: 'max-height:50%'}), nm = a => (wellOf(a) || {}).name || a; let timer = null;
+  const box = h('div', {class: 'qcbox', style: 'border-bottom:1px solid var(--line)'}), nm = a => (wellOf(a) || {}).name || a; let timer = null;
   const wellsWith = f => wellsArr().filter(w => { const r = QC.res.get(w.api); return r && f(r, w); });
   const line = (label, apis, onCsv) => h('div', {style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:3px 0'}, h('span', {style: 'flex:1;min-width:120px'}, label),
     h('button', {class: 'sm', disabled: !apis.length, title: 'Check these wells and show them in the Cross Section tab', onclick: () => qcShow(apis)}, 'Show in cross section'), h('button', {class: 'sm', disabled: !apis.length, title: 'Download a CSV of these API numbers', onclick: onCsv}, 'CSV'));
