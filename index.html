@@ -1996,6 +1996,7 @@ function computed(api){
 function curveData(w, name){
   if (typeof LZ !== 'undefined' && LZ.isStub(w)) return null;   // logs not read from the database yet
   const c = CV.get(w, name); if (c) return c.data;
+  { const up = String(name).toUpperCase(), cn = CV.list(w).find(x => x.canon === up && !x.comp) || null; if (cn) return cn.data; if (w.curves && w.curves[up] && !COMPUTED.includes(name)) return w.curves[up]; }   // a plot that asks for RESD finds the well's resistivity curve whatever it is called
   if (COMPUTED.includes(name)){ const o = computed(w.api), d = o[name];
     // tracks saved or copied with the inversion mineral volumes fall back to the final mineral model when the inversion has not run
     const m = /^MINV_(QUARTZ|CLAY|CALCITE|KEROGEN|DOLOMITE|WATER|PYRITE|OIL)$/.exec(name); if (m && o['FM_' + m[1]] && !(d && d.some(Number.isFinite))) return o['FM_' + m[1]];
@@ -2794,6 +2795,12 @@ function sampleSeries(w, name, i0, i1, nb, mode){      // bucket means (or min/m
   for (let i = i0; i < i1; i++){ const v = d[i]; if (!Number.isFinite(v)) continue; const b = Math.min(nb - 1, Math.floor((i - i0) / n * nb)); if (mode === 'max'){ if (!cnt[b] || v > acc[b]) acc[b] = v; } else if (mode === 'min'){ if (!cnt[b] || v < acc[b]) acc[b] = v; } else acc[b] += v; cnt[b]++; }
   for (let b = 0; b < nb; b++) if (cnt[b]) out[b] = mode === 'max' || mode === 'min' ? acc[b] : acc[b] / cnt[b]; return out;
 }
+// formation top label: a solid pill so the name stays readable over curves and fills. (x, y) is the left or right edge and the vertical centre.
+function topPill(g, text, x, y, align){
+  g.save(); g.font = '600 13px system-ui'; g.textBaseline = 'middle'; const tw = Math.ceil(g.measureText(text).width), pw = tw + 10, ph = 17, px = align === 'right' ? x - pw : x, py = Math.round(y - ph / 2);
+  g.globalAlpha = .94; g.fillStyle = css('--panel'); g.beginPath(); if (g.roundRect) g.roundRect(px, py, pw, ph, 4); else g.rect(px, py, pw, ph); g.fill(); g.globalAlpha = 1; g.strokeStyle = css('--text'); g.lineWidth = 1; g.stroke();
+  g.fillStyle = css('--text'); g.textAlign = 'left'; g.fillText(text, px + 5, Math.round(y) + .5); g.restore();
+}
 function renderWell(g, w, tracks, o){
   const {x0, hy, by0, by1, win, off} = o, depth = w.depth, n = depth.length, md0 = win.top + off, md1 = win.bot + off, H = by1 - by0, ymd = md => by0 + (md - off - win.top) / (win.bot - win.top) * H;
   const i0 = Math.max(0, lowerB(depth, md0) - 1), i1 = Math.min(n, lowerB(depth, md1) + 1), hh = by0 - hy, layout = []; let x = x0;
@@ -2851,8 +2858,8 @@ function renderWell(g, w, tracks, o){
   // tops across all tracks
   if (o.tops !== false){ const tops = Object.entries(w.tops).filter(([, d]) => Number.isFinite(d)).sort((a, b) => a[1] - b[1]); g.save(); g.beginPath(); g.rect(x0, by0, totalW, H); g.clip(); g.font = '600 12px system-ui'; g.lineJoin = 'round'; g.textBaseline = 'alphabetic'; let prevLy = -1e9; const sel_ = o.hotTop;
     for (const [name, md] of tops){ const y = Math.round(ymd(md)) + .5; if (y < by0 - 2 || y > by1 + 2) continue; g.strokeStyle = css('--text'); g.globalAlpha = .9; g.lineWidth = sel_ === name ? 2 : 1; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + totalW, y); g.stroke(); g.globalAlpha = 1;
-      let ly = y - 4; if (ly - 11 < by0) ly = y + 14; if (ly - prevLy < 14 && ly >= prevLy - 1) ly = prevLy + 14; ly = Math.min(ly, by1 - 3); prevLy = ly; const wide = g.measureText(name).width > totalW - 10; g.textAlign = wide ? 'left' : 'right'; const lx = Math.round(wide ? x0 + 5 : x0 + totalW - 5);
-      if (o.topLabels !== false){ g.lineWidth = 4; g.strokeStyle = css('--halo'); g.strokeText(name, lx, Math.round(ly)); g.fillStyle = css('--text'); g.fillText(name, lx, Math.round(ly)); } } g.restore(); }
+      let ly = y - 9; if (ly - 9 < by0) ly = y + 11; if (ly < prevLy + 18) ly = prevLy + 18; ly = Math.min(ly, by1 - 10); prevLy = ly; const wide = g.measureText(name).width > totalW - 18, lx = Math.round(wide ? x0 + 4 : x0 + totalW - 4);
+      if (o.topLabels !== false) topPill(g, name, lx, ly, wide ? 'left' : 'right'); } g.restore(); }
   g.restore(); return {layout, ymd, totalW, nb};
 }
 const fmt2 = v => Math.abs(v) >= 1000 ? v.toLocaleString('en-US') : String(+(+v).toPrecision(3));
@@ -3012,11 +3019,12 @@ regTab('xsec', 'Cross Section', () => {
       if (!Number.isFinite(off)){ g.fillStyle = css('--warn'); g.font = '12px system-ui'; g.fillText((T.flat === '@depth' ? 'enter a flatten depth' : 'no ' + T.flat + ' top'), x0 + colW / 2, by0 + 40); cols.push({api: a, x0, off: NaN}); return; }
       const dt = TRACKS.depth(); dt.width = dW; const res = renderWell(g, w, [dt, ...tracks], {x0, hy: 44 + titleH, by0, by1, win, off, vgrid: T.vgrid, hgrid: T.hgrid, xaxes: T.xaxes, topLabels: T.topsLbl === 'well' || (T.topsLbl === 'between' && i === apis.length - 1), depthLabel: T.flat === 'None' ? A.depthMode : 'rel.', hotTop: T.hotApi === a ? T.hot : null}); cols.push({api: a, x0, off, ymd: res.ymd, w}); });
     // correlation between neighbours: lines at shared tops, zone shading between them
-    for (let i = 0; i < cols.length - 1; i++){ const a = cols[i], b = cols[i + 1]; if (!a.ymd || !b.ymd) continue; const xa = a.x0 + colW, xb = b.x0; g.save(); g.beginPath(); g.rect(xa, by0, xb - xa, by1 - by0); g.clip();
+    for (let i = 0; i < cols.length - 1; i++){ const a = cols[i], b = cols[i + 1]; if (!a.ymd || !b.ymd) continue; const xa = a.x0 + colW, xb = b.x0, lbls = []; g.save(); g.beginPath(); g.rect(xa, by0, xb - xa, by1 - by0); g.clip();
       if (T.showZones){ const zsa = resolveZones(a.w, P().zones), zsb = resolveZones(b.w, P().zones); P().zones.forEach((z, k) => { const ra = zsa.find(r => r.name === z.name), rb = zsb.find(r => r.name === z.name); if (!ra || !rb) return; const ta = ra.range[0], tb = ra.range[1], ua = rb.range[0], ub = rb.range[1]; g.fillStyle = ZCOL[k % ZCOL.length]; g.globalAlpha = .22; g.beginPath(); g.moveTo(xa, a.ymd(ta)); g.lineTo(xb, b.ymd(ua)); g.lineTo(xb, b.ymd(ub)); g.lineTo(xa, a.ymd(tb)); g.closePath(); g.fill(); g.globalAlpha = 1; }); }
       for (const [name, md] of Object.entries(a.w.tops)){ const m2 = b.w.tops[name]; if (!Number.isFinite(md) || !Number.isFinite(m2)) continue; g.strokeStyle = css('--text'); g.globalAlpha = .7; g.lineWidth = 1.2; g.beginPath(); g.moveTo(xa, a.ymd(md)); g.lineTo(xb, b.ymd(m2)); g.stroke(); g.globalAlpha = 1;
-        if (T.topsLbl === 'between' && xb - xa > 30){ const ya = a.ymd(md), yb = b.ymd(m2), ang = Math.atan2(yb - ya, xb - xa); g.save(); g.translate(xa + 3, ya - 3); g.rotate(ang); g.font = '600 12px system-ui'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.lineWidth = 4; g.strokeStyle = css('--halo'); g.lineJoin = 'round'; g.strokeText(name, 0, 0); g.fillStyle = css('--text'); g.fillText(name, 0, 0); g.restore(); } }
-      g.restore(); }
+        if (T.topsLbl === 'between' && xb - xa > 12) lbls.push({name, y: a.ymd(md)}); }
+      g.restore();
+      if (lbls.length){ lbls.sort((p, q) => p.y - q.y); let prev = -1e9; for (const l of lbls){ let y = l.y - 1; if (y - 9 < by0) y = by0 + 10; if (y - prev < 18) y = prev + 18; if (y > by1 - 9) continue; prev = y; topPill(g, l.name, xa + 3, y, 'left'); } } }
     T.cols = cols; T.hdr = hdr; T.colW = colW; T.by0 = by0; T.by1 = by1; T.cwin = win;
     status.textContent = (apisAll.length > apis.length ? 'Showing the first ' + apis.length + ' of ' + apisAll.length + ' wells (a very wide plot can crash the browser). Use Checked wells or a saved cross section for the rest. ' : '') + apis.length + ' wells' + (T.flat === 'None' ? ', depth ' + A.depthMode : ', flattened on ' + flatLbl()) + '. Wheel zooms depth, drag moves it, Shift+wheel scrolls sideways, click a well header to make it active.';
   };
