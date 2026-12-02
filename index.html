@@ -78,7 +78,7 @@ canvas{display:block}
 table.t{border-collapse:collapse;width:100%}
 table.t th{position:sticky;top:0;background:var(--bg);text-align:left;font-weight:600;color:var(--muted);padding:4px 8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap;font-size:11.5px;z-index:1}
 table.t td{padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-table.t tr.sel td{background:var(--accent-soft)}table.t tr:hover td{background:var(--accent-soft)}
+table.t tr.sel td{background:var(--accent);color:#fff;font-weight:600}table.t tr.sel td .badge{color:inherit}table.t tr:hover td{background:var(--accent-soft)}
 table.t td.n{text-align:right;font-variant-numeric:tabular-nums}
 .badge{font-size:10.5px;border:1px solid var(--line);border-radius:10px;padding:0 6px;color:var(--muted)}.badge.ok{color:var(--ok);border-color:var(--ok)}
 .pager{display:flex;gap:10px;justify-content:center;padding:4px;border-top:1px solid var(--line);flex:none}
@@ -172,6 +172,8 @@ pre.las{margin:0;padding:8px;font:12px/1.35 ui-monospace,Consolas,monospace;whit
 
 .pbar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
 .pbar>div{height:100%;width:0;background:var(--accent);transition:width .12s}
+
+.chip2 button{cursor:pointer;font-weight:700;color:#c62828;border:0;background:transparent;padding:0 2px}.chip2 button:hover{background:#c62828;color:#fff;border-radius:3px}
 </style>
 
 <div id="top">
@@ -2434,6 +2436,26 @@ regTab('table', 'Table', () => {
 
 // ---------------- colour ramps ----------------
 const RAMPS = {rainbow: ['#2b1a8f', '#2a6bd1', '#25c0c9', '#5fd35f', '#e8e03a', '#f08a2c', '#c8262b'], viridis: ['#440154', '#3b528b', '#21908d', '#5dc863', '#fde725'], gray: ['#101010', '#ffffff']};
+Object.assign(RAMPS, {
+  'Baker_Acoustic_DSWI': ['#000000', '#3b1f8f', '#2a6bd1', '#25c0c9', '#ffffff', '#f2d03a', '#e8742c', '#a01818'], 'Baker_Acoustic_Wavetrace': ['#1a1a8c', '#ffffff', '#8c1a1a'], 'Baker_Attenuation': ['#ffffff', '#ffe9a8', '#f2a33a', '#c0392b', '#4a0f0f'],
+  'Baker_CBL_VDL': ['#000000', '#555555', '#ffffff', '#aaaaaa', '#000000'], 'Baker_Cement_Map': ['#b3261e', '#e8742c', '#f2d03a', '#7fc15a', '#2a8f6a', '#1f5fbf'], 'Baker_EarthRed_Reversed': ['#ffffff', '#f2c9a8', '#d98a5a', '#a8452a', '#5a1a10'],
+  'Baker_Earth_Blocky': ['#1f3a8a', '#2e8b57', '#9acd32', '#d2b48c', '#8b5a2b', '#ffffff'], 'Blue': ['#ffffff', '#a9d0ff', '#4a90e2', '#1f4e9c', '#071f4d'], 'BlueRed': ['#1f3fbf', '#7aa6f0', '#ffffff', '#f0968a', '#c0201a'],
+  'Brown': ['#fff5e6', '#e6c9a0', '#b8844a', '#7a4a1e'], 'BrownDark': ['#d9b98a', '#a8743a', '#6b3d17', '#2e1708'], 'CementBond': ['#c0201a', '#f08a2c', '#f2e03a', '#6fc25a', '#1f9fbf', '#1f3fbf'],
+  'CementDerivative': ['#1f3fbf', '#25c0c9', '#ffffff', '#f2e03a', '#c0201a'], 'Contour#1': ['#2b1a8f', '#2a9fd1', '#5fd35f', '#f2e03a', '#f08a2c', '#c8262b', '#ffffff'], 'Contour#2': ['#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'],
+  'Contrast': ['#000000', '#2a6bd1', '#ffffff', '#f2d03a', '#c8262b', '#000000'], 'Earth': ['#0b2a6b', '#2a8fbf', '#4caf50', '#cddc6a', '#c9a066', '#8b5a2b', '#ffffff'], 'Halliburton_Classic': ['#2b1a8f', '#2a6bd1', '#25c0c9', '#5fd35f', '#e8e03a', '#f08a2c', '#c8262b'],
+  'Halliburton_Impedence': ['#2a0a5e', '#2a6bd1', '#25c0c9', '#ffffff', '#f2d03a', '#e8742c', '#a01818'], 'Halliburton': ['#0f2a5e', '#2a6bd1', '#7fd0e8', '#f2f2f2', '#f2c04a', '#d9622b', '#7a1a14'], 'Halliburton_Brown': ['#fff1d6', '#e8c08a', '#c0823a', '#7a4a1e', '#3a1f0c'],
+  'Halliburton_Green': ['#f2fbe6', '#b5e08a', '#5fb85a', '#2a7f4a', '#0a3a22'], 'Halliburton_Purple': ['#f7eefc', '#d4b0ec', '#9b5fd0', '#5e2a9b', '#2a0a5e'], 'IsoScan': ['#000000', '#2a0a5e', '#8c2981', '#e0583a', '#f9c94a', '#ffffff'],
+  'Weatherford': ['#0b1f5e', '#1f6fbf', '#3fc0c0', '#9ae06a', '#f2e03a', '#f08a2c', '#c0201a'], 'WellID': ['#ffffff', '#c9e6f2', '#7fc0d9', '#3a8fb8', '#1f5f8c', '#102f5e'], 'WhiteBlue': ['#ffffff', '#1f4e9c'], 'WhiteGreen': ['#ffffff', '#1f7f3a'], 'WhiteRed': ['#ffffff', '#c0201a'], 'YGB': ['#f2e03a', '#7fc15a', '#2a9f8a', '#1f4e9c']});
+const palCss = n => { const R = RAMPS[n] || RAMPS.rainbow; return 'linear-gradient(90deg,' + R.join(',') + ')'; };
+// palette drop-down: a swatch + name that opens a scrolling list of every palette
+function palSelect(cur, on, o = {}){
+  const wrap = h('div', {style: 'position:relative;display:inline-block;min-width:150px;max-width:100%'}), cm = () => RAMPS[cur] ? cur : 'rainbow';
+  const face = () => h('div', {style: 'display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:4px;padding:3px 6px;cursor:pointer;background:var(--panel)'}, h('span', {style: 'flex:none;width:70px;height:12px;border:1px solid var(--line);background:' + palCss(cm())}), h('span', {style: 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px'}, cm()), h('span', {style: 'font-size:10px'}, '▾'));
+  let menu = null; const close = () => { if (menu){ menu.remove(); menu = null; removeEventListener('mousedown', away, true); } }, away = e => { if (menu && !menu.contains(e.target) && !wrap.contains(e.target)) close(); };
+  const paint = () => { wrap.innerHTML = ''; const f = face(); f.onclick = () => { if (menu) return close(); const r = f.getBoundingClientRect(); menu = h('div', {style: `position:fixed;left:${r.left}px;top:${Math.min(r.bottom + 2, innerHeight - 270)}px;width:${Math.max(280, r.width)}px;max-width:calc(100vw - ${r.left}px - 8px);max-height:260px;overflow:auto;z-index:200;background:var(--panel);border:1px solid var(--line);border-radius:4px;box-shadow:0 6px 24px #0006`},
+      ...Object.keys(RAMPS).map(k => h('div', {style: 'display:flex;align-items:center;gap:8px;padding:3px 8px;cursor:pointer;font-size:12px;' + (k === cur ? 'background:var(--accent-soft);font-weight:600' : ''), onmouseenter: e => { if (k !== cur) e.currentTarget.style.background = 'var(--accent-soft)'; }, onmouseleave: e => { if (k !== cur) e.currentTarget.style.background = ''; }, onclick: () => { cur = k; close(); paint(); on(k); }}, h('span', {style: 'flex:none;width:90px;height:12px;border:1px solid var(--line);background:' + palCss(k)}), k))); document.body.append(menu); addEventListener('mousedown', away, true); const sel_ = menu.querySelector('div[style*="font-weight:600"]'); if (sel_) sel_.scrollIntoView({block: 'center'}); }; wrap.append(f); };
+  paint(); return wrap;
+}
 const hex3 = hx => [1, 3, 5].map(i => parseInt(hx.slice(i, i + 2), 16));
 function ramp(t, name = 'rainbow', inv = false){ const R = RAMPS[name] || RAMPS.rainbow; t = Math.max(0, Math.min(1, inv ? 1 - t : t)); const p = t * (R.length - 1), i = Math.min(R.length - 2, Math.floor(p)), f = p - i, a = hex3(R[i]), b = hex3(R[i + 1]); return a.map((v, k) => Math.round(v + (b[k] - v) * f)); }
 
@@ -2612,8 +2634,7 @@ regTab('map', 'Map', () => {
   const radio = (name, cur, opts, on) => h('span', {style: 'display:inline-flex;gap:10px;flex-wrap:wrap'}, ...opts.map(([v, l]) => h('label', {class: 'sm', style: 'display:inline-flex;gap:3px;align-items:center'}, h('input', {type: 'radio', name, checked: cur === v, onchange: () => on(v)}), l)));
   const cmapNames = ['rainbow', 'viridis', 'gray'];
   T.syncGear = () => { gearEl.style.display = T.gearOpen ? 'block' : 'none'; if (!T.gearOpen) return; const m = M(); gearEl.innerHTML = '';
-    const bar = h('canvas', {width: 232, height: 14, title: 'Click to change the color scale (' + m.cmap + ')', style: 'width:100%;height:14px;border:1px solid var(--line);cursor:pointer;display:block;margin:4px 0', onclick: () => setM('cmap', cmapNames[(cmapNames.indexOf(m.cmap) + 1) % cmapNames.length])});
-    { const bg = bar.getContext('2d'); for (let x = 0; x < 232; x++){ const rgb = ramp(x / 231, m.cmap, m.invert); bg.fillStyle = `rgb(${rgb})`; bg.fillRect(x, 0, 1, 14); } }
+    const bar = h('div', {style: 'margin:4px 0'}, palSelect(m.cmap, v => setM('cmap', v), {}));
     const chipOn = k => m.layers[k] !== false, chipOk = k => k === 'labels' && m.base === 'carto', chip = (k, l) => h('button', {class: 'chip2', disabled: !chipOk(k), title: chipOk(k) ? 'Show or hide this layer' : 'This layer switch works with the CARTO map (labels). The other maps draw all their layers.', style: 'margin:2px;border-radius:12px;' + (chipOn(k) ? 'background:var(--accent);color:#fff;' : '') + (chipOk(k) ? '' : 'opacity:.55'), onclick: () => { m.layers[k] = !chipOn(k); setM('layers', m.layers); }}, l);
     const num = (v, on, o = {}) => h('input', Object.assign({type: 'number', value: v, style: 'width:70px', onchange: e => on(e.target.value)}, o));
     gearEl.append(h('div', {style: 'display:flex;justify-content:flex-end'}, h('button', {title: 'Hide the settings', onclick: () => { T.gearOpen = false; T.syncGear(); }}, '»')),
@@ -2841,7 +2862,7 @@ function renderWell(g, w, tracks, o){
         let cc = null; if (f.ftype === 'curve') cc = sampleSeries(w, f.ccurve, i0, i1, nb, 'avg'); g.globalAlpha = f.ftype === 'curve' ? 1 : (f.alpha == null ? .55 : f.alpha);
         for (let b = 0; b < nb - 1; b++){ const a0 = L[b], a1 = L[b + 1], r0 = R[b], r1 = R[b + 1], y0 = ymd(dep[b]), y1 = ymd(dep[b + 1]); if (!(Number.isFinite(a0) && Number.isFinite(a1) && Number.isFinite(r0) && Number.isFinite(r1) && Number.isFinite(y0) && Number.isFinite(y1))) continue;
           if (f.when === 'right>left' && !(r0 + r1 > a0 + a1)) continue; if (f.when === 'right<left' && !(r0 + r1 < a0 + a1)) continue;
-          if (f.ftype === 'curve'){ const cv0 = cc[b]; if (!Number.isFinite(cv0)) continue; const rgb = ramp((cv0 - f.cmin) / ((f.cmax - f.cmin) || 1), f.cmap); g.fillStyle = `rgb(${rgb})`; g.beginPath(); g.moveTo(a0, y0); g.lineTo(r0, y0); g.lineTo(r1, y1 + .5); g.lineTo(a1, y1 + .5); g.fill(); }
+          if (f.ftype === 'curve'){ const cv0 = cc[b]; if (!Number.isFinite(cv0)) continue; const rgb = ramp((cv0 - f.cmin) / ((f.cmax - f.cmin) || 1), f.cmap, !!f.cinv); g.fillStyle = `rgb(${rgb})`; g.beginPath(); g.moveTo(a0, y0); g.lineTo(r0, y0); g.lineTo(r1, y1 + .5); g.lineTo(a1, y1 + .5); g.fill(); }
           else { p.moveTo(a0, y0); p.lineTo(r0, y0); p.lineTo(r1, y1 + .4); p.lineTo(a1, y1 + .4); p.closePath(); } }
         if (f.ftype !== 'curve'){ g.fillStyle = inkc(f.color); g.fill(p); } g.globalAlpha = 1; }
       for (const c of t.curves){
@@ -2961,7 +2982,7 @@ regTab('log', 'Well Log', () => {
           h('label', {class: 'sm', style: 'display:flex;gap:6px'}, h('input', {type: 'checkbox', checked: c.log, onchange: e => { c.log = e.target.checked; touch(); }}), 'Log scale'))); });
         t.fills.forEach((f, fi) => { const key = ti + '/f' + fi; body.push(acc(key, 'Fill ' + (f.lsrc === 'curve' ? f.lval : f.lval) + ' – ' + f.rval, h('button', {title: 'Remove fill', onclick: () => { t.fills.splice(fi, 1); touch(); T.syncGear(); }}, '×'),
           fr2('Fill type', sel([['solid', 'Solid'], ['curve', 'Colored by curve']], f.ftype, v => { f.ftype = v; touch(); T.syncGear(); })),
-          f.ftype === 'solid' ? fr2('Color', h('input', {type: 'color', value: f.color.slice(0, 7), onchange: e => { f.color = e.target.value; touch(); }})) : h('div', {}, fr2('Color curve', sel(((ids) => ids.includes(f.ccurve) ? ids : [f.ccurve, ...ids])(t.curves.some(c => c.c) ? [...new Set(t.curves.filter(c => c.c).map(c => c.c))] : names), f.ccurve, v => { f.ccurve = v; touch(); })), fr2('Color min', num(f, 'cmin')), fr2('Color max', num(f, 'cmax')), fr2('Color scale', sel([['rainbow', 'Rainbow'], ['viridis', 'Viridis'], ['gray', 'Gray']], f.cmap, v => { f.cmap = v; touch(); }))),
+          f.ftype === 'solid' ? fr2('Color', h('input', {type: 'color', value: f.color.slice(0, 7), onchange: e => { f.color = e.target.value; touch(); }})) : h('div', {}, fr2('Color curve', sel(((ids) => ids.includes(f.ccurve) ? ids : [f.ccurve, ...ids])(t.curves.some(c => c.c) ? [...new Set(t.curves.filter(c => c.c).map(c => c.c))] : names), f.ccurve, v => { f.ccurve = v; touch(); })), fr2('Color min', num(f, 'cmin')), fr2('Color max', num(f, 'cmax')), fr2('Color palette', palSelect(f.cmap, v => { f.cmap = v; touch(); })), h('label', {class: 'sm', style: 'display:flex;gap:6px'}, h('input', {type: 'checkbox', checked: !!f.cinv, onchange: e => { f.cinv = e.target.checked; touch(); }}), 'Reverse palette')),
           f.ftype === 'solid' ? fr2('Opacity', h('input', {type: 'range', min: .1, max: 1, step: .05, value: f.alpha, oninput: e => { f.alpha = +e.target.value; touch(); }})) : null,
           fr2('Left', srcEditor(f, 'l', t)), fr2('Right', srcEditor(f, 'r', t)), fr2('Where', sel([['any', 'Everywhere'], ['right>left', 'Right is right of left'], ['right<left', 'Right is left of left']], f.when, v => { f.when = v; touch(); })))); });
         body.push(h('div', {style: 'display:flex;gap:10px;flex-wrap:wrap;margin-top:6px'}, h('button', {class: 'lnk', onclick: () => { const n = names.find(x => !t.curves.some(c => c.c === x)) || names[0]; t.curves.push(cu(n, n, '#6EA8FF', 0, 1)); T.open[ti + '/c' + (t.curves.length - 1)] = true; touch(); T.syncGear(); }}, '+ Add curve'), h('button', {class: 'lnk', title: 'Show core or other point data as dots', onclick: () => { const pc = newPointCurve(t.curves); if (!pc) return; t.curves.push(pc); T.open[ti + '/c' + (t.curves.length - 1)] = true; touch(); T.syncGear(); }}, '+ Add point'), h('button', {class: 'lnk', onclick: () => { t.fills.push(fl({rval: (t.curves[0] || {}).c || 'GR', lval: 0})); T.open[ti + '/f' + (t.fills.length - 1)] = true; touch(); T.syncGear(); }}, '+ Add fill')));
@@ -3095,7 +3116,7 @@ regTab('xsec', 'Cross Section', () => {
           h('label', {class: 'sm', style: 'display:flex;gap:6px'}, h('input', {type: 'checkbox', checked: c.log, onchange: e => { c.log = e.target.checked; T.invalidate(); }}), 'Log scale'))); });
         t.fills.forEach((f, fi) => { const key = ti + '/f' + fi; body.push(xacc(key, 'Fill ' + (f.lsrc === 'curve' ? f.lval : f.lval) + ' – ' + f.rval, h('button', {title: 'Remove fill', onclick: () => { t.fills.splice(fi, 1); T.invalidate(); T.syncGear(); }}, '×'),
           fr2('Fill type', sel([['solid', 'Solid'], ['curve', 'Colored by curve']], f.ftype, v => { f.ftype = v; T.invalidate(); T.syncGear(); })),
-          f.ftype === 'solid' ? fr2('Color', h('input', {type: 'color', value: f.color.slice(0, 7), onchange: e => { f.color = e.target.value; T.invalidate(); }})) : h('div', {}, fr2('Color curve', sel(((ids) => ids.includes(f.ccurve) ? ids : [f.ccurve, ...ids])(t.curves.some(c => c.c) ? [...new Set(t.curves.filter(c => c.c).map(c => c.c))] : names), f.ccurve, v => { f.ccurve = v; T.invalidate(); })), fr2('Color min', xnum(f, 'cmin')), fr2('Color max', xnum(f, 'cmax')), fr2('Color scale', sel([['rainbow', 'Rainbow'], ['viridis', 'Viridis'], ['gray', 'Gray']], f.cmap, v => { f.cmap = v; T.invalidate(); }))),
+          f.ftype === 'solid' ? fr2('Color', h('input', {type: 'color', value: f.color.slice(0, 7), onchange: e => { f.color = e.target.value; T.invalidate(); }})) : h('div', {}, fr2('Color curve', sel(((ids) => ids.includes(f.ccurve) ? ids : [f.ccurve, ...ids])(t.curves.some(c => c.c) ? [...new Set(t.curves.filter(c => c.c).map(c => c.c))] : names), f.ccurve, v => { f.ccurve = v; T.invalidate(); })), fr2('Color min', xnum(f, 'cmin')), fr2('Color max', xnum(f, 'cmax')), fr2('Color palette', palSelect(f.cmap, v => { f.cmap = v; T.invalidate(); })), h('label', {class: 'sm', style: 'display:flex;gap:6px'}, h('input', {type: 'checkbox', checked: !!f.cinv, onchange: e => { f.cinv = e.target.checked; T.invalidate(); }}), 'Reverse palette')),
           f.ftype === 'solid' ? fr2('Opacity', h('input', {type: 'range', min: .1, max: 1, step: .05, value: f.alpha, oninput: e => { f.alpha = +e.target.value; T.invalidate(); }})) : null,
           fr2('Left', xsrcEditor(f, 'l', t)), fr2('Right', xsrcEditor(f, 'r', t)), fr2('Where', sel([['any', 'Everywhere'], ['right>left', 'Right is right of left'], ['right<left', 'Right is left of left']], f.when, v => { f.when = v; T.invalidate(); })))); });
         body.push(h('div', {style: 'display:flex;gap:10px;flex-wrap:wrap;margin-top:6px'}, h('button', {class: 'lnk', onclick: () => { const n = names.find(q => !t.curves.some(c => c.c === q)) || names[0]; t.curves.push(cu(n, n, '#6EA8FF', 0, 1)); T.open[ti + '/c' + (t.curves.length - 1)] = true; T.invalidate(); T.syncGear(); }}, '+ Add curve'), h('button', {class: 'lnk', title: 'Show core or other point data as dots', onclick: () => { const pc = newPointCurve(t.curves); if (!pc) return; t.curves.push(pc); T.open[ti + '/c' + (t.curves.length - 1)] = true; T.invalidate(); T.syncGear(); }}, '+ Add point'),
@@ -3255,7 +3276,7 @@ function coreView(w){
   return root;
 }
 regTab('las', 'LAS', () => {
-  const T = {view: 'curves', cur: null, op: 'despike', msg: '', err: false, cache: null}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), bar = h('div', {class: 'bar'}), body = h('div', {style: 'flex:1;min-height:0;display:flex;flex-direction:column'}); el.append(bar, body);
+  const T = {view: 'curves', chk: new Set(), sc: 0, cur: null, op: 'despike', msg: '', err: false, cache: null}, el = h('div', {style: 'display:flex;flex-direction:column;min-height:0;flex:1'}), bar = h('div', {class: 'bar'}), body = h('div', {style: 'flex:1;min-height:0;display:flex;flex-direction:column'}); el.append(bar, body);
   const well = () => A.sel && wellOf(A.sel);
   function lasCache(w){ const sig = w.api + '|' + (A.curveVer[w.api] || 0) + '|' + CV.list(w).map(c => c.mnem + c.unit + c.data.length).join(','); if (!T.cache || T.cache.sig !== sig) T.cache = {sig, ...CV.lasText(w)}; return T.cache; }
   function drawBar(w){
@@ -3300,11 +3321,27 @@ regTab('las', 'LAS', () => {
         for (let i = top; i < Math.min(n, top + cnt); i++) inner.append(h('div', {class: 'row', style: `top:${(i + 1) * RH}px`}, h('span', {}, w.depth[i].toFixed(1)), cv.map(c => h('span', {}, Number.isFinite(c.data[i]) ? +c.data[i].toPrecision(6) : '')))); };
       sc.onscroll = render; body.append(sc); setTimeout(render, 0); return; }
     const list = CV.list(w); if (!T.cur || !list.some(c => c.mnem === T.cur)) T.cur = list[0] ? list[0].mnem : null; const cur = list.find(c => c.mnem === T.cur);
-    const tb = h('table', {class: 't'}, h('tr', {}, ['Mnemonic', 'Unit', 'Description', 'Feeds', 'Min', 'Max', 'Mean', 'Null'].map(c => h('th', {style: 'cursor:default'}, c))));
-    for (const c of list){ const s = stats(c); tb.append(h('tr', {class: c.mnem === T.cur ? 'sel' : '', onclick: () => { T.cur = c.mnem; T.draw(); }}, h('td', {}, h('b', {}, c.mnem)), h('td', {}, c.unit), h('td', {title: c.desc}, (c.desc || '').slice(0, 28)), h('td', {}, c.canon ? h('span', {class: 'badge ok'}, c.canon) : ''), ...s.map(v => h('td', {class: 'n'}, v)))); }
-    const hd = h('div', {class: 'sm muted', style: 'padding:6px 8px;border-bottom:1px solid var(--line);flex:none'}, w.depth.length.toLocaleString('en-US') + ' samples, ' + fmt(w.depth[0]) + ' to ' + fmt(w.depth[w.depth.length - 1]) + ' ft. Rows marked "Feeds" are the curves the calculations read.');
-    body.append(hd, h('div', {class: 'grow', style: 'min-height:80px'}, tb), cur ? miniPlot(w, cur) : null, T.msg ? h('div', {class: 'msg' + (T.err ? ' err' : '')}, T.msg) : null, opForm(w, cur));
+    for (const m of [...T.chk]) if (!list.some(c => c.mnem === m)) T.chk.delete(m);
+    const allOn = list.length && list.every(c => T.chk.has(c.mnem));
+    const tb = h('table', {class: 't'}, h('tr', {}, h('th', {style: 'cursor:default;width:26px'}, h('input', {type: 'checkbox', title: 'Select or clear all curves', checked: !!allOn, onchange: e => { if (e.target.checked) list.forEach(c => T.chk.add(c.mnem)); else T.chk.clear(); T.draw(); }})), ['Mnemonic', 'Unit', 'Description', 'Feeds', 'Min', 'Max', 'Mean', 'Null'].map(c => h('th', {style: 'cursor:default'}, c))));
+    for (const c of list){ const s = stats(c), on = c.mnem === T.cur; tb.append(h('tr', {class: on ? 'sel' : '', onclick: () => { T.cur = c.mnem; T.draw(); }}, h('td', {onclick: e => e.stopPropagation()}, h('input', {type: 'checkbox', checked: T.chk.has(c.mnem), onchange: e => { if (e.target.checked) T.chk.add(c.mnem); else T.chk.delete(c.mnem); T.draw(); }})), h('td', {title: 'Double-click to rename', ondblclick: () => renameCurve(w, c)}, h('b', {}, c.mnem)), h('td', {}, c.unit), h('td', {title: c.desc}, (c.desc || '').slice(0, 28)), h('td', {}, c.canon ? h('span', {class: 'badge ok'}, c.canon) : ''), ...s.map(v => h('td', {class: 'n'}, v)))); }
+    const nchk = T.chk.size, tools = h('div', {style: 'display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap'},
+      h('button', {disabled: !cur, title: 'Rename the highlighted curve', onclick: () => cur && renameCurve(w, cur)}, 'Rename\u2026'),
+      h('button', {disabled: !nchk && !cur, class: nchk ? 'primary' : '', title: 'Delete the ticked curves (or the highlighted one if none are ticked)', onclick: () => deleteCurves(w, nchk ? list.filter(c => T.chk.has(c.mnem)) : [cur])}, nchk ? 'Delete ' + nchk + ' selected\u2026' : 'Delete curve\u2026'),
+      h('span', {class: 'sm muted'}, w.depth.length.toLocaleString('en-US') + ' samples, ' + fmt(w.depth[0]) + ' to ' + fmt(w.depth[w.depth.length - 1]) + ' ft. Tick curves to delete several at once. Double-click a mnemonic to rename it.'));
+    const gr = h('div', {class: 'grow', style: 'min-height:80px', onscroll: e => { T.sc = e.target.scrollTop; }}, tb);
+    body.append(tools, gr, cur ? miniPlot(w, cur) : null, T.msg ? h('div', {class: 'msg' + (T.err ? ' err' : '')}, T.msg) : null, opForm(w, cur)); gr.scrollTop = T.sc;
   };
+  function renameCurve(w, c){
+    const inp = h('input', {value: c.mnem, style: 'width:100%'}); setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    const go = close => { const to = inp.value.trim(); if (!to) return; try { const m = CV.ops.rename(w, c, {to}); T.cur = to.toUpperCase().replace(/\s+/g, '_'); T.chk.delete(c.mnem); T.msg = m; T.err = false; afterCurveEdit(w); } catch (e) { T.msg = e.message; T.err = true; } close(); T.draw(); };
+    inp.onkeydown = e => { if (e.key === 'Enter') go(d.close); }; const d = dialog('Rename curve ' + c.mnem, h('div', {}, h('div', {class: 'sm muted', style: 'margin-bottom:6px'}, 'New mnemonic'), inp), [{label: 'Rename', primary: true, run: go}]);
+  }
+  function deleteCurves(w, cs){
+    if (!cs.length) return; const names = cs.map(c => c.mnem);
+    dialog('Delete ' + (cs.length === 1 ? 'curve ' + names[0] : cs.length + ' curves') + '?', h('div', {}, h('div', {}, cs.length === 1 ? 'This removes ' + names[0] + ' from ' + w.name + '.' : 'This removes these curves from ' + w.name + ': ' + names.join(', ') + '.'), h('div', {class: 'sm muted', style: 'margin-top:6px'}, 'You can bring a deleted curve back with Undo (one curve per Undo).')),
+      [{label: 'Delete', primary: true, run: close => { let ok = 0, bad = []; for (const c of cs){ try { CV.ops.remove(w, c, {}); ok++; } catch (e) { bad.push(c.mnem + ': ' + e.message); } } T.chk.clear(); T.cur = null; T.msg = 'Deleted ' + ok + ' curve' + (ok === 1 ? '' : 's') + '.' + (bad.length ? ' Could not delete ' + bad.join('; ') : ''); T.err = !!bad.length; if (ok) afterCurveEdit(w); close(); T.draw(); }}]);
+  }
   T.reset = () => { T.cur = null; T.msg = ''; T.cache = null; };
   bus.on('sel', () => { T.msg = ''; T.invalidate(); }); onData('las', ['curves', 'project']); withResize(T, el); T.el = el; return T;
 });
@@ -4954,17 +4991,17 @@ function aliasPage(T){
     return h('div', {style: 'display:flex;gap:6px;align-items:center;margin:3px 0'}, h('b', {style: 'min-width:90px'}, m), h('span', {class: 'muted sm'}, n + ' well' + (n === 1 ? '' : 's')), sel(gopts, key, v => { key = v; }), h('button', {onclick: () => { AL.addAlias(key, m); after('Added ' + m + ' to ' + key + '.'); }}, 'Add')); });
   return h('div', {},
     h('div', {class: 'sect'}, '▾ Alias table'),
-    h('div', {class: 'sm muted', style: 'padding:6px 10px'}, 'Each curve below lists the names that count as that curve. The table starts from the Danomics table, including the Barnett Project gamma ray additions. Curves marked "feeds" are the ones the calculations read. Your edits are kept in this browser and saved with the project.'),
+    h('div', {class: 'sm muted', style: 'padding:6px 10px'}, 'To remove a name from a curve, click the \u00d7 next to it here, under Feeding the calculations, or search for it below and open the curve. Each curve below lists the names that count as that curve. The table starts from the Danomics table, including the Barnett Project gamma ray additions. Curves marked "feeds" are the ones the calculations read. Your edits are kept in this browser and saved with the project.'),
     h('div', {style: 'padding:0 10px'},
       h('div', {class: 'sm', style: 'font-weight:600'}, 'Add an alias'), addRow(),
       h('div', {style: 'display:flex;gap:6px;margin:6px 0'}, h('button', {onclick: newGroupDialog}, 'New curve…'), h('button', {onclick: () => { if (!Object.keys(AL.state.add).length && !Object.keys(AL.state.del).length && !Object.keys(AL.state.groups).length){ toast('Nothing to reset.'); return; } AL.reset(); after('Reset to the Danomics table.'); }}, 'Reset to Danomics'))),
     h('div', {class: 'sect'}, '▾ Feeding the calculations'),
-    h('div', {class: 'sm', style: 'padding:6px 10px'}, ...CURVE_NAMES.map(cn => h('div', {}, h('b', {}, cn + ': '), feedsBy[cn] ? feedsBy[cn].slice(0, 4).join(', ') + (feedsBy[cn].length > 4 ? ' …' : '') : h('span', {class: 'muted'}, 'no curve found in the loaded wells')))),
+    h('div', {class: 'sm', style: 'padding:6px 10px'}, ...CURVE_NAMES.map(cn => h('div', {style: 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:3px 0'}, h('b', {}, cn + ': '), ...(feedsBy[cn] ? feedsBy[cn].map(x => { const m = x.replace(/ \(\d+\)$/, ''), g = AL.group(m); return h('span', {class: 'chip2'}, x, g ? h('button', {title: 'Remove ' + m + ' from the alias list of ' + (g.k || g), onclick: () => { AL.removeAlias(g.k || g, m.toLowerCase()); after('Removed ' + m.toLowerCase() + ' from ' + (g.k || g) + '.'); }}, '\u00d7') : null); }) : [h('span', {class: 'muted'}, 'no curve found in the loaded wells')])))),
     h('div', {class: 'sect'}, '▾ Curves in loaded wells with no alias (' + un.size + ')'),
     h('div', {style: 'padding:4px 10px'}, un.size ? [h('div', {class: 'sm muted'}, 'Pick the curve each one belongs to and click Add.'), ...unEls] : h('div', {class: 'sm muted'}, 'Every curve in the loaded wells is in the table.')),
     h('div', {class: 'sect'}, '▾ All curves (' + groups.length + ')'),
     h('div', {style: 'padding:4px 10px'}, h('input', {placeholder: 'Search curves or aliases…', value: S.q, style: 'width:100%', oninput: e => { S.q = e.target.value; clearTimeout(S.t); S.t = setTimeout(() => { T.draw(); setTimeout(() => { const i = document.querySelector('.alsearch'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0); }, 250); }, class: 'alsearch'}),
-      ...list.map(g => { const open = S.open.has(g.k) || (q && list.length < 6), shown = S.all.has(g.k) ? g.a : g.a.slice(0, 60);
+      ...list.map(g => { const open = S.open.has(g.k) || (q && list.length < 6), hit = q ? g.a.filter(a => a.includes(q)) : [], shown = hit.length && hit.length < g.a.length ? hit : S.all.has(g.k) ? g.a : g.a.slice(0, 60);
         return h('div', {style: 'border:1px solid var(--line);border-radius:6px;margin:6px 0;padding:6px 8px'},
           h('div', {style: 'display:flex;gap:8px;align-items:center;cursor:pointer', onclick: () => { open && !q ? S.open.delete(g.k) : S.open.add(g.k); T.draw(); }}, h('span', {}, open ? '▾' : '▸'), h('b', {}, g.k), h('span', {class: 'muted sm'}, g.l), g.c ? h('span', {class: 'sm', style: 'color:var(--accent)'}, 'feeds ' + g.c) : null, h('span', {class: 'muted sm', style: 'margin-left:auto'}, g.a.length + ' names' + (g.builtin ? '' : ' · custom'))),
           open ? h('div', {style: 'margin-top:6px'}, h('div', {style: 'display:flex;flex-wrap:wrap;gap:4px'}, ...shown.map(a => h('span', {class: 'chip2'}, a, h('button', {title: 'Remove', onclick: () => { AL.removeAlias(g.k, a); after('Removed ' + a + '.'); }}, '×')))),
@@ -7012,7 +7049,7 @@ regTab('mapx', 'Base Map', () => {
     const L = existing ? {...existing, o: {...existing.o}} : {type: 'shape', name: '', o: {}}, body = h('div', {}), nameIn = h('input', {placeholder: 'optional', style: 'width:100%', value: L.name});
     const fld = (t, el) => h('div', {style: 'margin:8px 0'}, h('div', {class: 'sm', style: 'margin-bottom:3px'}, t), el), o = L.o, none = t => h('div', {class: 'sm muted'}, t);
     const colorIn = (k, dflt) => h('input', {type: 'color', value: o[k] || dflt, oninput: e => { o[k] = e.target.value; }});
-    const ramps = () => sel(Object.keys(RAMPS).map(k => [k, k]), o.ramp || 'rainbow', v => { o.ramp = v; }), dbs = () => Object.keys(PTS.db);
+    const ramps = () => palSelect(o.ramp || 'rainbow', v => { o.ramp = v; }), dbs = () => Object.keys(PTS.db);
     function form(){
       body.innerHTML = ''; const t = L.type;
       const typeSel = sel(MXTYPES, t, v => { L.type = v; Object.keys(o).forEach(k => delete o[k]); form(); }, {disabled: !!existing}); body.append(fld('Layer type:', typeSel));
