@@ -2243,7 +2243,7 @@ function buildTop(){
       {label: LOCKED ? 'Unlock window sizes' : 'Lock window sizes', run: () => { LOCKED = !LOCKED; store.set('ps-lock', LOCKED); document.body.classList.toggle('lock', LOCKED); }}]; }],
     ['Help', () => [{label: 'About Petro Studio', run: openAbout}, {label: 'Switch light / dark', run: toggleTheme}]]];
   const mb = $('menus'); for (const [name, items] of menus){ const b = h('button', {class: 'mbtn', onclick: e => { const r = b.getBoundingClientRect(); showMenu(items(), r.left, r.bottom + 2, b); }}, name); mb.append(b); }
-  const PAGES = [['setup', 'Project Setup'], ['quicklook', 'Quicklook'], ['alias', 'Alias Table'], ['edit', 'Editing/Splicing'], ['norm', 'Normalization'], ['badhole', 'Bad Hole'], ['Clay volume', 'Clay Volume'], ['TOC analysis', 'TOC Analysis'], ['inversion', 'Probabilistic Inversion'], ['Porosity', 'Porosity Interpretation'], ['Saturation', 'Sw Interpretations'], ['Permeability', 'Permeability'], ['Cutoffs', 'Cutoffs Interpretation'], ['Volumetrics', 'Volumetrics Evaluation'], ['PorePressure', 'Pore Pressure'], ['SwH', 'SwH Modeling'], ['Carbonate', 'Carbonate Analysis'], ['LSA', 'Laminated Sand Analysis'], ['Lithofacies', 'Lithofacies Modeling'], ['RelPerm', 'Relative Permeability'], ['Shear', 'Shear Log Modeling'], ['Geomech', 'Geomechanics'], ['MEM', '1D Geomechanical Earth Model'], ['FluidSub', 'Fluid Substitution Modeling'], ['CCS', 'CO2 Storage Analysis'], ['CasedHole', 'Cased Hole Interpretation'], ['Final', 'Final Plot'], ['FinalVol', 'Final Plot Volumes'], ['FinalGeo', 'Final Plot Geomechanics'], ['Builder', 'Custom Log Display']];
+  const PAGES = [['setup', 'Project Setup'], ['quicklook', 'Quicklook'], ['alias', 'Alias Table'], ['edit', 'Editing/Splicing'], ['norm', 'Normalization'], ['badhole', 'Bad Hole'], ['Clay volume', 'Clay Volume'], ['TOC analysis', 'TOC Analysis'], ['inversion', 'Probabilistic Inversion'], ['Porosity', 'Porosity Interpretation'], ['Saturation', 'Sw Interpretations'], ['Permeability', 'Permeability'], ['Cutoffs', 'Cutoffs Interpretation'], ['Volumetrics', 'Volumetrics Evaluation'], ['PorePressure', 'Pore Pressure'], ['SwH', 'SwH Modeling'], ['Carbonate', 'Carbonate Analysis'], ['LSA', 'Laminated Sand Analysis'], ['Lithofacies', 'Lithofacies Modeling'], ['RelPerm', 'Relative Permeability'], ['Shear', 'Shear Log Modeling'], ['Geomech', 'Geomechanics'], ['MEM', '1D Geomechanical Earth Model'], ['FluidSub', 'Fluid Substitution Modeling'], ['CCS', 'CO2 Storage Analysis'], ['CasedHole', 'Cased Hole Interpretation'], ['Final', 'Final Plot'], ['FinalVol', 'Final Plot Volumes'], ['FinalGeo', 'Final Plot Geomechanics'], ['Builder', 'Custom Log Display'], ['Multiline', 'Multiline Equation']];
   const ps = sel(PAGES, A.page, v => { A.page = v; focusTab('params'); bus.emit('page'); }, {id: 'page', title: 'CPI page'}); $('pagehost').append(ps); bus.on('page', () => { ps.value = A.page; });
   const s = $('search'), res = $('results');
   s.oninput = () => { if (!s.value.trim()){ res.style.display = 'none'; return; }
@@ -2355,6 +2355,7 @@ regTab('params', 'CPI Params', () => {
     if (A.page === 'inversion'){ body.append(invPage(T)); body.scrollTop = top; return; }
     if (A.page === 'TOC analysis'){ body.append(tocPage(T)); body.scrollTop = top; return; }
     if (A.page === 'Builder'){ body.append(builderPage(T)); body.scrollTop = top; return; }
+    if (A.page === 'Multiline'){ body.append(multilinePage()); body.scrollTop = top; return; }
     if (A.page === 'FinalGeo'){ body.append(finalPage(T, 'geo')); body.scrollTop = top; return; }
     if (A.page === 'FinalVol'){ body.append(finalPage(T, true)); body.scrollTop = top; return; }
     if (A.page === 'Final'){ body.append(finalPage(T)); body.scrollTop = top; return; }
@@ -2801,6 +2802,13 @@ function topPill(g, text, x, y, align){
   g.globalAlpha = .94; g.fillStyle = css('--panel'); g.beginPath(); if (g.roundRect) g.roundRect(px, py, pw, ph, 4); else g.rect(px, py, pw, ph); g.fill(); g.globalAlpha = 1; g.strokeStyle = css('--text'); g.lineWidth = 1; g.stroke();
   g.fillStyle = css('--text'); g.textAlign = 'left'; g.fillText(text, px + 5, Math.round(y) + .5); g.restore();
 }
+// label that follows a (possibly bent) top line: starts at (x, y) and runs along the angle; shrinks to fit the room (maxW) so it stays inside the gap between wells
+function topPillAlong(g, text, x, y, ang, maxW){
+  g.save(); let px = 13; g.font = '600 13px system-ui'; const w13 = g.measureText(text).width + 10; if (maxW && w13 > maxW) px = Math.max(10, Math.floor(13 * maxW / w13)); g.font = '600 ' + px + 'px system-ui'; g.textBaseline = 'middle';
+  const tw = Math.ceil(g.measureText(text).width), pw = tw + 8, ph = px + 5; g.translate(x, y); g.rotate(ang); g.translate(0, -ph / 2 - 2);
+  g.globalAlpha = .94; g.fillStyle = css('--panel'); g.beginPath(); if (g.roundRect) g.roundRect(0, -ph / 2, pw, ph, 4); else g.rect(0, -ph / 2, pw, ph); g.fill(); g.globalAlpha = 1; g.strokeStyle = css('--text'); g.lineWidth = 1; g.stroke();
+  g.fillStyle = css('--text'); g.textAlign = 'left'; g.fillText(text, 4, .5); g.restore();
+}
 function renderWell(g, w, tracks, o){
   const {x0, hy, by0, by1, win, off} = o, depth = w.depth, n = depth.length, md0 = win.top + off, md1 = win.bot + off, H = by1 - by0, ymd = md => by0 + (md - off - win.top) / (win.bot - win.top) * H;
   const i0 = Math.max(0, lowerB(depth, md0) - 1), i1 = Math.min(n, lowerB(depth, md1) + 1), hh = by0 - hy, layout = []; let x = x0;
@@ -2856,10 +2864,10 @@ function renderWell(g, w, tracks, o){
     x += tw;
   }
   // tops across all tracks
-  if (o.tops !== false){ const tops = Object.entries(w.tops).filter(([, d]) => Number.isFinite(d)).sort((a, b) => a[1] - b[1]); g.save(); g.beginPath(); g.rect(x0, by0, totalW, H); g.clip(); g.font = '600 12px system-ui'; g.lineJoin = 'round'; g.textBaseline = 'alphabetic'; let prevLy = -1e9; const sel_ = o.hotTop;
+  if (o.tops !== false){ const tops = Object.entries(w.tops).filter(([, d]) => Number.isFinite(d)).sort((a, b) => a[1] - b[1]); g.save(); g.beginPath(); if (o.labelOut) g.rect(x0, by0, totalW + 400, H); else g.rect(x0, by0, totalW, H); g.clip(); g.font = '600 12px system-ui'; g.lineJoin = 'round'; g.textBaseline = 'alphabetic'; let prevLy = -1e9; const sel_ = o.hotTop;
     for (const [name, md] of tops){ const y = Math.round(ymd(md)) + .5; if (y < by0 - 2 || y > by1 + 2) continue; g.strokeStyle = css('--text'); g.globalAlpha = .9; g.lineWidth = sel_ === name ? 2 : 1; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + totalW, y); g.stroke(); g.globalAlpha = 1;
-      let ly = y - 9; if (ly - 9 < by0) ly = y + 11; if (ly < prevLy + 18) ly = prevLy + 18; ly = Math.min(ly, by1 - 10); prevLy = ly; const wide = g.measureText(name).width > totalW - 18, lx = Math.round(wide ? x0 + 4 : x0 + totalW - 4);
-      if (o.topLabels !== false) topPill(g, name, lx, ly, wide ? 'left' : 'right'); } g.restore(); }
+      let ly = y - 9; if (ly - 9 < by0) ly = y + 11; if (ly < prevLy + 18) ly = prevLy + 18; ly = Math.min(ly, by1 - 10); prevLy = ly; const wide = !o.labelOut && g.measureText(name).width > totalW - 18, lx = Math.round(o.labelOut ? x0 + totalW + 4 : wide ? x0 + 4 : x0 + totalW - 4);
+      if (o.topLabels !== false) topPill(g, name, lx, ly, o.labelOut ? 'left' : wide ? 'left' : 'right'); } g.restore(); }
   g.restore(); return {layout, ymd, totalW, nb};
 }
 const fmt2 = v => Math.abs(v) >= 1000 ? v.toLocaleString('en-US') : String(+(+v).toPrecision(3));
@@ -2888,10 +2896,10 @@ regTab('log', 'Well Log', () => {
       h('button', {title: 'Fit the whole logged interval', onclick: () => { A.win = null; ensureWin(); bus.emit('win'); T.invalidate(); }}, 'Fit'));
   }
   T.draw = () => {
-    drawBar(); const w = ensureWin(); const r = sc.getBoundingClientRect(); const tw = tracks().reduce((s, t) => s + t.width, 0) + 2;
+    drawBar(); const w = ensureWin(); const r = sc.getBoundingClientRect(); const tw = tracks().reduce((s, t) => s + t.width, 0) + 2 + 130;   // 130 px beside the tracks hold the formation names
     cv.style.width = Math.max(tw, r.width - 2) + 'px'; cv.style.height = Math.max(100, r.height - 2) + 'px'; const {g, w: W, h: H} = setupCanvas(cv); g.clearRect(0, 0, W, H);
     if (!w){ g.fillStyle = css('--muted'); g.font = '13px system-ui'; g.fillText('Pick a well on the map or in the Well List.', 16, 28); return; }
-    const hdr = headerHeight(tracks()); const info = renderWell(g, w, tracks(), {x0: 1, hy: 1, by0: 1 + hdr, by1: H - 1, win: A.win, off: depthOff(w), depthLabel: A.depthMode, hotTop: T.hot}); T.info = info; T.hdr = hdr; g.save(); g.font = '12px system-ui'; g.textAlign = 'right'; g.fillStyle = css('--muted'); for (const L of info.layout) g.fillText('⚙', L.x0 + L.w - 3, 13); g.restore();
+    const hdr = headerHeight(tracks()); const info = renderWell(g, w, tracks(), {x0: 1, hy: 1, by0: 1 + hdr, by1: H - 1, win: A.win, off: depthOff(w), depthLabel: A.depthMode, hotTop: T.hot, labelOut: true}); T.info = info; T.hdr = hdr; g.save(); g.font = '12px system-ui'; g.textAlign = 'right'; g.fillStyle = css('--muted'); for (const L of info.layout) g.fillText('⚙', L.x0 + L.w - 3, 13); g.restore();
     { const pd = T.pdrag || (T.phot && !T.drag ? T.phot : null); if (pd){ const x = pd.x, ya = info.ymd(pd.r0), yb = info.ymd(pd.r1); g.save(); g.strokeStyle = '#e53935'; g.lineWidth = 2; g.setLineDash(T.pdrag ? [4, 3] : []); g.beginPath(); g.moveTo(x + .5, Math.max(ya, 1 + T.hdr)); g.lineTo(x + .5, Math.min(yb, H - 1)); g.stroke(); g.setLineDash([]);
       if (T.pdrag){ const lab = pd.name + ' ' + fmt2(pd.val) + (pd.shift ? '  (all zones)' : '  (' + pd.zone + ')'); g.font = '600 12px system-ui'; const tw2 = g.measureText(lab).width + 10, bx = Math.max(2, Math.min(W - tw2 - 2, x - tw2 / 2)), by = Math.max(1 + T.hdr + 4, ya + 6); g.fillStyle = css('--panel'); g.fillRect(bx, by, tw2, 18); g.strokeStyle = '#e53935'; g.lineWidth = 1; g.strokeRect(bx + .5, by + .5, tw2, 18); g.fillStyle = css('--text'); g.textAlign = 'left'; g.fillText(lab, bx + 5, by + 13); } g.restore(); } }
     if (T.cur){ g.strokeStyle = css('--copper'); g.lineWidth = 1; g.beginPath(); g.moveTo(1, T.cur.y); g.lineTo(1 + info.totalW, T.cur.y); g.stroke(); }
@@ -3007,8 +3015,8 @@ regTab('xsec', 'Cross Section', () => {
   T.draw = () => {
     drawBar(); persistXT(); if (typeof LZ !== 'undefined') LZ.need(T.current().slice(0, 30)); const apisAll = T.current().filter(a => wellOf(a)), r = sc.getBoundingClientRect(), tracks = trk(), tw = tracks.reduce((s, t) => s + t.width, 0), dW = 46, colW = tw + dW,
       maxCols = Math.max(4, Math.floor(6000 / (colW + 10))), apis = apisAll.slice(0, maxCols), n = Math.max(1, apis.length), titleH = T.title === 'None' || (T.title === 'Default') ? 0 : 22, pix = Math.max(10, +T.pix || 50), gaps = [];
-    { const ds = []; for (let i = 0; i < apis.length - 1; i++){ const p = wellOf(apis[i]), q = wellOf(apis[i + 1]); ds.push(p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0); } const avg = ds.reduce((s, d) => s + d, 0) / (ds.length || 1) || 1; for (const d of ds) gaps.push(T.spacing === 'variable' ? Math.max(24, Math.min(320, d / avg * pix)) : pix); }
-    const X0 = []; { let cx = 8; for (let i = 0; i < apis.length; i++){ X0.push(cx); cx += colW + (gaps[i] || 0); } } const W0 = (X0.length ? X0[X0.length - 1] + colW : 0) + 8;
+    { const ds = []; for (let i = 0; i < apis.length - 1; i++){ const p = wellOf(apis[i]), q = wellOf(apis[i + 1]); ds.push(p && q ? Math.hypot(p.x - q.x, p.y - q.y) : 0); } const avg = ds.reduce((s, d) => s + d, 0) / (ds.length || 1) || 1; const minGap = T.topsLbl === 'none' ? 0 : 130; for (const d of ds) gaps.push(Math.max(minGap, T.spacing === 'variable' ? Math.max(24, Math.min(320, d / avg * pix)) : pix)); }
+    const X0 = []; { let cx = 8; for (let i = 0; i < apis.length; i++){ X0.push(cx); cx += colW + (gaps[i] || 0); } } const W0 = (X0.length ? X0[X0.length - 1] + colW : 0) + 8 + (T.topsLbl === 'none' ? 0 : 130);
     cv.style.width = Math.max(W0, r.width - 2) + 'px'; cv.style.height = Math.max(100, r.height - 2) + 'px'; const {g, w: W, h: H} = setupCanvas(cv); g.clearRect(0, 0, W, H);
     if (!apis.length){ g.fillStyle = css('--muted'); g.font = '13px system-ui'; g.fillText('Check wells on the map or in the Well List. With none checked, the active well and its three nearest neighbors are used.', 16, 28); status.textContent = ''; return; }
     const win = ensure(apis), allT = [TRACKS.depth(), ...tracks], hdr = 44 + titleH + headerHeight(allT), by0 = hdr, by1 = H - 1, cols = [];
@@ -3017,14 +3025,15 @@ regTab('xsec', 'Cross Section', () => {
       g.fillStyle = css('--text'); g.font = '600 12px system-ui'; g.textAlign = 'center'; g.fillText(w.name.length > 26 ? w.name.slice(0, 25) + '…' : w.name, x0 + colW / 2, nameY); g.fillStyle = css('--muted'); g.font = '10.5px system-ui'; g.fillText(w.api + (i === apis.indexOf(A.sel) ? '' : ''), x0 + colW / 2, nameY + 13);
       if (a === A.sel){ g.strokeStyle = css('--copper'); g.lineWidth = 2; g.strokeRect(x0 - 2, 1, colW + 4, 40); }
       if (!Number.isFinite(off)){ g.fillStyle = css('--warn'); g.font = '12px system-ui'; g.fillText((T.flat === '@depth' ? 'enter a flatten depth' : 'no ' + T.flat + ' top'), x0 + colW / 2, by0 + 40); cols.push({api: a, x0, off: NaN}); return; }
-      const dt = TRACKS.depth(); dt.width = dW; const res = renderWell(g, w, [dt, ...tracks], {x0, hy: 44 + titleH, by0, by1, win, off, vgrid: T.vgrid, hgrid: T.hgrid, xaxes: T.xaxes, topLabels: T.topsLbl === 'well' || (T.topsLbl === 'between' && i === apis.length - 1), depthLabel: T.flat === 'None' ? A.depthMode : 'rel.', hotTop: T.hotApi === a ? T.hot : null}); cols.push({api: a, x0, off, ymd: res.ymd, w}); });
+      const dt = TRACKS.depth(); dt.width = dW; const res = renderWell(g, w, [dt, ...tracks], {x0, hy: 44 + titleH, by0, by1, win, off, vgrid: T.vgrid, hgrid: T.hgrid, xaxes: T.xaxes, topLabels: T.topsLbl === 'well' || (T.topsLbl === 'between' && i === apis.length - 1), labelOut: true, depthLabel: T.flat === 'None' ? A.depthMode : 'rel.', hotTop: T.hotApi === a ? T.hot : null}); cols.push({api: a, x0, off, ymd: res.ymd, w}); });
     // correlation between neighbours: lines at shared tops, zone shading between them
     for (let i = 0; i < cols.length - 1; i++){ const a = cols[i], b = cols[i + 1]; if (!a.ymd || !b.ymd) continue; const xa = a.x0 + colW, xb = b.x0, lbls = []; g.save(); g.beginPath(); g.rect(xa, by0, xb - xa, by1 - by0); g.clip();
       if (T.showZones){ const zsa = resolveZones(a.w, P().zones), zsb = resolveZones(b.w, P().zones); P().zones.forEach((z, k) => { const ra = zsa.find(r => r.name === z.name), rb = zsb.find(r => r.name === z.name); if (!ra || !rb) return; const ta = ra.range[0], tb = ra.range[1], ua = rb.range[0], ub = rb.range[1]; g.fillStyle = ZCOL[k % ZCOL.length]; g.globalAlpha = .22; g.beginPath(); g.moveTo(xa, a.ymd(ta)); g.lineTo(xb, b.ymd(ua)); g.lineTo(xb, b.ymd(ub)); g.lineTo(xa, a.ymd(tb)); g.closePath(); g.fill(); g.globalAlpha = 1; }); }
       for (const [name, md] of Object.entries(a.w.tops)){ const m2 = b.w.tops[name]; if (!Number.isFinite(md) || !Number.isFinite(m2)) continue; g.strokeStyle = css('--text'); g.globalAlpha = .7; g.lineWidth = 1.2; g.beginPath(); g.moveTo(xa, a.ymd(md)); g.lineTo(xb, b.ymd(m2)); g.stroke(); g.globalAlpha = 1;
-        if (T.topsLbl === 'between' && xb - xa > 12) lbls.push({name, y: a.ymd(md)}); }
+        if (T.topsLbl === 'between' && xb - xa > 12) lbls.push({name, ya: a.ymd(md), yb: b.ymd(m2)}); }
       g.restore();
-      if (lbls.length){ lbls.sort((p, q) => p.y - q.y); let prev = -1e9; for (const l of lbls){ let y = l.y - 1; if (y - 9 < by0) y = by0 + 10; if (y - prev < 18) y = prev + 18; if (y > by1 - 9) continue; prev = y; topPill(g, l.name, xa + 3, y, 'left'); } } }
+      if (lbls.length){ lbls.sort((p, q) => p.ya - q.ya); let prev = -1e9, k = 0; for (const l of lbls){ k = l.ya - prev < 22 ? k + 1 : 0; prev = l.ya; const ang = Math.max(-1.0, Math.min(1.0, Math.atan2(l.yb - l.ya, xb - xa))), gapLen = (xb - xa - 12) / Math.cos(ang), slot = k % 3, room = gapLen - slot * gapLen * .22;
+          const s = slot * gapLen * .22, ox = xa + 4 + s * Math.cos(ang), oy = l.ya + (l.yb - l.ya) * (s * Math.cos(ang)) / (xb - xa); if (oy < by0 || oy > by1) continue; g.save(); g.beginPath(); g.rect(xa, by0, xb - xa + 0.5, by1 - by0); g.clip(); topPillAlong(g, l.name, ox, oy, ang, room); g.restore(); } } }
     T.cols = cols; T.hdr = hdr; T.colW = colW; T.by0 = by0; T.by1 = by1; T.cwin = win;
     status.textContent = (apisAll.length > apis.length ? 'Showing the first ' + apis.length + ' of ' + apisAll.length + ' wells (a very wide plot can crash the browser). Use Checked wells or a saved cross section for the rest. ' : '') + apis.length + ' wells' + (T.flat === 'None' ? ', depth ' + A.depthMode : ', flattened on ' + flatLbl()) + '. Wheel zooms depth, drag moves it, Shift+wheel scrolls sideways, click a well header to make it active.';
   };
@@ -3931,6 +3940,201 @@ function qcBox(){
   for (const e of ['project', 'curves', 'done', 'wellsets', 'params']) bus.on(e, later);
   draw(); return box;
 }
+
+// Multiline Equation: a playground for multi-line formulae. Each line is a named result (a curve over depth, or a single number) that later lines can use.
+// Formulas use curve names, earlier line names, operators + - * / ^ % and comparisons, and the functions listed under Help. Out lines are added to the well as curves.
+const ML = {st: Object.assign({lines: [], top: '', bottom: '', chkIn: true, chkMid: false, progress: false, dest: 'curves', runOn: 'active', sel: 0, set: ''}, store.get('ps-ml', {})), win: null, res: null, focusIn: null};
+ML.blank = () => ({use: true, cont: false, out: false, name: '', type: 'Real', array: 'Yes', unit: '', formula: ''});
+if (!ML.st.lines || !ML.st.lines.length) ML.st.lines = [ML.blank()];
+ML.save = () => store.set('ps-ml', ML.st);
+// ---- parser
+ML.tokenize = src => {
+  const out = [], re = /\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)|([A-Za-z_@$][A-Za-z0-9_.@$]*)|(<=|>=|==|!=|<>|&&|\|\||\*\*|[-+*\/^%()<>=,!&|]))/y; let pos = 0;
+  while (pos < src.length){ if (/^\s*$/.test(src.slice(pos))) break; re.lastIndex = pos; const m = re.exec(src); if (!m) throw new Error('Unexpected character “' + src.slice(pos).trim()[0] + '”'); pos = re.lastIndex; if (m[1] !== undefined) out.push({t: 'num', v: parseFloat(m[1])}); else if (m[2] !== undefined) out.push({t: 'id', v: m[2]}); else out.push({t: 'op', v: m[3]}); }
+  return out;
+};
+ML.parse = src => {
+  const tk = ML.tokenize(src); let p = 0; const peek = () => tk[p], next = () => tk[p++], isOp = (...v) => tk[p] && tk[p].t === 'op' && v.includes(tk[p].v), isKw = (...v) => tk[p] && tk[p].t === 'id' && v.includes(tk[p].v.toLowerCase());
+  const expr = () => orE(), orE = () => { let a = andE(); while (isOp('||', '|') || isKw('or')){ next(); a = {t: 'bin', op: '||', a, b: andE()}; } return a; },
+    andE = () => { let a = notE(); while (isOp('&&', '&') || isKw('and')){ next(); a = {t: 'bin', op: '&&', a, b: notE()}; } return a; },
+    notE = () => { if (isOp('!') || isKw('not')){ next(); return {t: 'un', op: '!', a: notE()}; } return cmp(); },
+    cmp = () => { let a = add(); while (isOp('<', '>', '<=', '>=', '==', '=', '!=', '<>')){ let op = next().v; if (op === '=') op = '=='; if (op === '<>') op = '!='; a = {t: 'bin', op, a, b: add()}; } return a; },
+    add = () => { let a = mul(); while (isOp('+', '-')){ const op = next().v; a = {t: 'bin', op, a, b: mul()}; } return a; },
+    mul = () => { let a = un(); while (isOp('*', '/', '%')){ const op = next().v; a = {t: 'bin', op, a, b: un()}; } return a; },
+    un = () => { if (isOp('-', '+')){ const op = next().v; const a = un(); return op === '-' ? {t: 'un', op: '-', a} : a; } return pw(); },
+    pw = () => { const a = prim(); if (isOp('^', '**')){ next(); return {t: 'bin', op: '^', a, b: un()}; } return a; },
+    prim = () => { const t = next(); if (!t) throw new Error('The formula ends too early');
+      if (t.t === 'num') return {t: 'num', v: t.v};
+      if (t.t === 'op' && t.v === '('){ const e = expr(); if (!isOp(')')) throw new Error('Missing a closing )'); next(); return e; }
+      if (t.t === 'id'){ if (isOp('(')){ next(); const args = []; if (!isOp(')')){ args.push(expr()); while (isOp(',')){ next(); args.push(expr()); } } if (!isOp(')')) throw new Error('Missing a closing ) after ' + t.v + '('); next(); return {t: 'call', fn: t.v.toLowerCase(), args}; } return {t: 'var', name: t.v.replace(/^[@$]/, '')}; }
+      throw new Error('Unexpected “' + t.v + '”'); };
+  const ast = expr(); if (p < tk.length) throw new Error('Unexpected “' + tk[p].v + '”'); return ast;
+};
+// ---- functions
+ML.F1 = {abs: Math.abs, sqrt: Math.sqrt, ln: Math.log, log: Math.log10, log10: Math.log10, exp: Math.exp, sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign, isnan: v => Number.isFinite(v) ? 0 : 1, notnan: v => Number.isFinite(v) ? 1 : 0, deg: v => v * 180 / Math.PI, rad: v => v * Math.PI / 180};
+ML.AGG = new Set(['avg', 'mean', 'sum', 'count', 'minof', 'maxof', 'median', 'stdev', 'pctl']);
+ML.ARR = new Set(['smooth', 'lag', 'cum', 'deriv']);
+ML.FN_HELP = [['abs(x) sqrt(x) ln(x) log(x) exp(x) pow(x,y)', 'Numbers: absolute value, square root, natural log, log base 10, e^x, x to the power y. The ^ operator also works (2^3).'], ['sin cos tan asin acos atan atan2(y,x) deg rad', 'Trigonometry, in radians. deg() and rad() convert.'], ['min(a,b,…) max(a,b,…) clamp(x,lo,hi)', 'Smallest, largest, or x limited to a range, for each depth.'], ['if(test, a, b)', 'a where the test is true, otherwise b. Tests: < > <= >= == != and  or  not  (or && || !).'], ['isnan(x) notnan(x)', '1 or 0 depending on whether x is a null value.'], ['round floor ceil sign mod(x,y)', 'Rounding, sign and remainder.'],
+  ['avg(x) sum(x) count(x) minof(x) maxof(x) median(x) stdev(x) pctl(x,p)', 'One number from a whole curve between Top and Bottom (nulls skipped). Use with Array = No, for example mean_gr = avg(GR).'], ['smooth(x,n) lag(x,n) cum(x) deriv(x)', 'Running average over n samples, x shifted n samples down, running total, and slope per foot.'], ['DEPT STEP TOP BOTTOM PI', 'Depth of each sample, sample spacing, the Top and Bottom entered, and 3.14159…']];
+ML.evalLines = (w, stmts, top, bottom, o) => {
+  const D = w.depth, n = D.length, step = n > 1 ? (D[n - 1] - D[0]) / (n - 1) : 1; let lo = 0, hi = n - 1;
+  if (Number.isFinite(top)) lo = Math.max(0, lowerB(D, top)); if (Number.isFinite(bottom)) hi = Math.min(n - 1, lowerB(D, bottom + 1e-9) - 1);
+  const vars = new Map(), results = [], run = {}; const get = name => { const k = name.toUpperCase(); if (vars.has(k)) return vars.get(k); const d = curveData(w, name); if (d) { const e = {arr: d, input: true}; vars.set(k, e); return e; } return null; };
+  const consts = {PI: Math.PI, STEP: step, TOP: Number.isFinite(top) ? top : D[0], BOTTOM: Number.isFinite(bottom) ? bottom : D[n - 1], TRUE: 1, FALSE: 0};
+  const truthy = v => Number.isFinite(v) && v !== 0;
+  let ev; const arrOf = nd => { if (nd._run === run && nd._arr) return nd._arr; const a = new Float64Array(n); for (let i = 0; i < n; i++) a[i] = ev(nd, i); nd._run = run; nd._arr = a; return a; };
+  const interval = nd => { const a = arrOf(nd), v = []; for (let i = lo; i <= hi; i++) if (Number.isFinite(a[i])) v.push(a[i]); return v; };
+  ev = (nd, i) => {
+    switch (nd.t){
+      case 'num': return nd.v;
+      case 'var': { const k = nd.name.toUpperCase(); if (k === 'DEPT' || k === 'DEPTH') return D[i]; if (k in consts && !vars.has(k)) return consts[k]; const e = get(nd.name); if (!e) throw new Error('Unknown name “' + nd.name + '”'); if (e.arr){ return e.arr[i]; } return e.val; }
+      case 'un': { const a = ev(nd.a, i); return nd.op === '-' ? -a : truthy(a) ? 0 : 1; }
+      case 'bin': { if (nd.op === '&&') return truthy(ev(nd.a, i)) && truthy(ev(nd.b, i)) ? 1 : 0; if (nd.op === '||') return truthy(ev(nd.a, i)) || truthy(ev(nd.b, i)) ? 1 : 0;
+        const a = ev(nd.a, i), b = ev(nd.b, i); switch (nd.op){ case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; case '^': return Math.pow(a, b);
+          case '<': return a < b ? 1 : 0; case '>': return a > b ? 1 : 0; case '<=': return a <= b ? 1 : 0; case '>=': return a >= b ? 1 : 0; case '==': return a === b ? 1 : 0; case '!=': return a !== b ? 1 : 0; } return NaN; }
+      case 'call': { const f = nd.fn, A_ = nd.args;
+        if (ML.AGG.has(f)){ if (nd._run === run && nd._v !== undefined) return nd._v; if (!A_.length) throw new Error(f + '() needs a curve'); const v = interval(A_[0]); let r = NaN;
+          if (f === 'count') r = v.length; else if (v.length){ if (f === 'avg' || f === 'mean') r = v.reduce((s, x) => s + x, 0) / v.length; else if (f === 'sum') r = v.reduce((s, x) => s + x, 0); else if (f === 'minof') r = Math.min(...v); else if (f === 'maxof') r = Math.max(...v);
+            else if (f === 'median' || f === 'pctl'){ const s = v.slice().sort((x, y) => x - y), pc = f === 'median' ? .5 : Math.max(0, Math.min(1, (ev(A_[1], lo) > 1 ? ev(A_[1], lo) / 100 : ev(A_[1], lo)))), t = pc * (s.length - 1), j = Math.floor(t); r = s[j] + (s[Math.min(j + 1, s.length - 1)] - s[j]) * (t - j); }
+            else if (f === 'stdev'){ const m = v.reduce((s, x) => s + x, 0) / v.length; r = Math.sqrt(v.reduce((s, x) => s + (x - m) * (x - m), 0) / v.length); } }
+          nd._run = run; nd._v = r; return r; }
+        if (ML.ARR.has(f)){ const key = '_a' + f; if (nd._run !== run || !nd[key]){ const src = arrOf(A_[0]), k = A_[1] ? Math.round(ev(A_[1], lo)) : 1, out = new Float64Array(n).fill(NaN);
+            if (f === 'smooth'){ const hw = Math.max(0, Math.floor((k - 1) / 2)); for (let j = 0; j < n; j++){ let s = 0, c = 0; for (let m = Math.max(0, j - hw); m <= Math.min(n - 1, j + hw); m++) if (Number.isFinite(src[m])){ s += src[m]; c++; } if (c) out[j] = s / c; } }
+            else if (f === 'lag'){ for (let j = 0; j < n; j++){ const m = j - k; out[j] = m >= 0 && m < n ? src[m] : NaN; } }
+            else if (f === 'cum'){ let s = 0; for (let j = 0; j < n; j++){ if (Number.isFinite(src[j])) s += src[j]; out[j] = s; } }
+            else { for (let j = 0; j < n; j++){ const a = j > 0 ? j - 1 : j, b = j < n - 1 ? j + 1 : j; out[j] = b > a && Number.isFinite(src[a]) && Number.isFinite(src[b]) ? (src[b] - src[a]) / (D[b] - D[a]) : NaN; } }
+            nd[key] = out; nd._run = run; } return nd[key][i]; }
+        if (f === 'if'){ if (A_.length !== 3) throw new Error('if() needs three parts: if(test, a, b)'); const c = ev(A_[0], i); return truthy(c) ? ev(A_[1], i) : ev(A_[2], i); }
+        if (f === 'min' || f === 'max'){ if (!A_.length) throw new Error(f + '() needs values'); const v = A_.map(x => ev(x, i)); return v.some(x => !Number.isFinite(x)) ? NaN : f === 'min' ? Math.min(...v) : Math.max(...v); }
+        if (f === 'clamp'){ if (A_.length !== 3) throw new Error('clamp(x, lo, hi) needs three values'); const x = ev(A_[0], i); return Math.max(ev(A_[1], i), Math.min(ev(A_[2], i), x)); }
+        if (f === 'pow'){ return Math.pow(ev(A_[0], i), ev(A_[1], i)); } if (f === 'atan2'){ return Math.atan2(ev(A_[0], i), ev(A_[1], i)); } if (f === 'mod'){ return ev(A_[0], i) % ev(A_[1], i); }
+        const fn = ML.F1[f]; if (!fn) throw new Error('Unknown function “' + f + '”'); if (A_.length !== 1) throw new Error(f + '() takes one value'); return fn(ev(A_[0], i)); }
+    } return NaN;
+  };
+  const refs = (nd, acc) => { if (nd.t === 'var'){ acc.push(nd.name.toUpperCase()); } else if (nd.t === 'un') refs(nd.a, acc); else if (nd.t === 'bin'){ refs(nd.a, acc); refs(nd.b, acc); } else if (nd.t === 'call' && !ML.AGG.has(nd.fn) && !ML.ARR.has(nd.fn)) nd.args.forEach(a => refs(a, acc)); return acc; };
+  for (const s of stmts){
+    const r = {line: s.line, name: s.name, ok: false}; results.push(r);
+    try {
+      if (!s.name) throw new Error('This line needs a name'); if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s.name)) throw new Error('The name can use letters, digits, _ and . and must start with a letter');
+      const ast = ML.parse(s.formula); if (!s.formula.trim()) throw new Error('Enter a formula');
+      const names = [...new Set(refs(ast, []))].filter(k => k !== 'DEPT' && k !== 'DEPTH' && !(k in consts)); const chk = names.map(k => { const e = get(k); if (!e) throw new Error('Unknown name “' + k + '”'); return e; });
+      const fix = v => s.type === 'Integer' ? (Number.isFinite(v) ? Math.round(v) : NaN) : s.type === 'Boolean' ? (Number.isFinite(v) ? (v !== 0 ? 1 : 0) : NaN) : v;
+      if (s.array === 'No'){ const v = fix(ev(ast, lo)); vars.set(s.name.toUpperCase(), {val: v}); r.scalar = v; r.ok = true; r.unit = s.unit; }
+      else { const a = new Float64Array(n).fill(NaN); for (let i = lo; i <= hi; i++){ let skip = false; for (const e of chk){ if (!e.arr) continue; if (e.input ? o.chkIn : o.chkMid){ if (!Number.isFinite(e.arr[i])){ skip = true; break; } } } if (!skip) a[i] = fix(ev(ast, i)); }
+        vars.set(s.name.toUpperCase(), {arr: a}); r.arr = a; r.ok = true; let c = 0, mn = Infinity, mx = -Infinity, sm = 0; for (let i = lo; i <= hi; i++){ const v = a[i]; if (Number.isFinite(v)){ c++; if (v < mn) mn = v; if (v > mx) mx = v; sm += v; } } r.count = c; r.min = c ? mn : NaN; r.max = c ? mx : NaN; r.mean = c ? sm / c : NaN; r.total = hi - lo + 1; r.unit = s.unit; }
+      r.out = s.out;
+    } catch (e) { r.err = e.message || String(e); vars.delete((s.name || '').toUpperCase()); }
+  }
+  return results;
+};
+ML.statements = () => { const out = []; ML.st.lines.forEach((l, i) => { if (!l.use) return; if (l.cont && out.length){ out[out.length - 1].formula += ' ' + l.formula; return; } if (!l.formula.trim() && !l.name.trim()) return; out.push({line: i + 1, name: l.name.trim(), type: l.type, array: l.array, unit: l.unit, out: l.out, formula: l.formula}); }); return out; };
+ML.num = v => { const x = parseFloat(v); return Number.isFinite(x) ? x : NaN; };
+ML.runWell = (w) => ML.evalLines(w, ML.statements(), ML.num(ML.st.top), ML.num(ML.st.bottom), {chkIn: ML.st.chkIn, chkMid: ML.st.chkMid});
+ML.addCurves = (w, results) => {   // Out lines become curves on the well
+  let added = 0; const notes = [];
+  for (const r of results){ if (!r.ok || !r.out) continue; const mn = r.name.toUpperCase(), data = r.arr ? Float64Array.from(r.arr) : new Float64Array(w.depth.length).fill(r.scalar);
+    const ex = CV.get(w, mn); if (ex && !ex.ml){ notes.push(mn + ' is already a log curve; rename the line.'); r.err = 'A log curve called ' + mn + ' exists. Rename this line.'; r.ok = false; continue; }
+    if (ex){ ex.data = data; ex.unit = r.unit || ex.unit; } else CV.list(w).push({mnem: mn, unit: r.unit || '', desc: 'Multi-line formula', data, ml: true}); added++; }
+  if (added){ A.curveVer[w.api] = (A.curveVer[w.api] || 0) + 1; A.full.delete(w.api); }
+  return added;
+};
+ML.exec = async (prog) => {
+  const st = ML.statements(); if (!st.length){ toast('Write at least one line first.'); return; }
+  const active = A.sel && wellOf(A.sel); if (!active){ toast('Pick a well first.'); return; }
+  const toWell = ML.st.dest === 'curves', many = ML.st.runOn !== 'active', list = ML.st.runOn === 'all' ? wellsArr() : ML.st.runOn === 'checked' ? [...A.checked].map(wellOf).filter(Boolean) : [active];
+  if (!list.length){ toast('No wells to run on.'); return; }
+  const D = A.db && A.db.db, bid = A.db && A.db.basinId; let total = 0, errs = 0, n = 0;
+  for (const w0 of list){ n++; const was = LZ.isStub(w0); if (was) await LZ.hydrate(w0.api, true); const w = wellOf(w0.api); if (!w.depth || w.depth.length < 3) continue;
+    const res = ML.runWell(w); errs += res.filter(r => !r.ok).length; if (w.api === active.api) ML.res = res;
+    if (toWell){ const k = ML.addCurves(w, res); total += k; if (k && was && D && bid){ await D.saveWells(bid, [w]); if (w._lazy) w._lazy.dsig = LZ.dsig(w); } }
+    if (was) LZ.evict(w); if (prog && many && (n % 3 === 0 || n === list.length)){ prog(n / list.length, 'Well ' + n + ' of ' + list.length); await new Promise(r => setTimeout(r, 0)); } }
+  if (D && D.handle && many && D.dirty) { try { await D.commit(); } catch (e) {} }
+  if (toWell && total) bus.emit('curves', null);
+  return {total, errs, wells: list.length};
+};
+// ---- window
+function mlOpen(){
+  if (ML.win && ML.win.isConnected){ ML.win.style.display = ''; ML.draw(); return; }
+  const win = h('div', {style: 'position:fixed;left:max(8px,calc(50vw - 440px));top:70px;width:min(900px,96vw);height:min(660px,88vh);min-width:560px;min-height:380px;z-index:70;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 40px #0007;display:flex;flex-direction:column;resize:both;overflow:hidden;color:var(--text)'});
+  ML.win = win; document.body.append(win); ML.draw();
+}
+function mlClose(){ if (ML.win) ML.win.style.display = 'none'; }
+ML.draw = () => {
+  const win = ML.win; if (!win) return; win.innerHTML = ''; const S = ML.st, w = A.sel && wellOf(A.sel), save = ML.save;
+  const title = h('div', {style: 'display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel2,var(--bg));border-bottom:1px solid var(--line);cursor:move;user-select:none'}, h('b', {style: 'flex:1'}, 'Multi-Line Formulae - ' + (w ? w.api : '')), h('button', {class: 'iconbtn', title: 'Close', onclick: mlClose}, '✕'));
+  title.onmousedown = e => { if (e.target.closest('button')) return; const r = win.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; const mv = ev => { win.style.left = Math.max(0, ev.clientX - dx) + 'px'; win.style.top = Math.max(0, ev.clientY - dy) + 'px'; }, up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); };
+  const th = t => h('th', {style: 'text-align:left;padding:3px 6px;border:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:1;font-size:12px'}, t);
+  const tb = h('table', {style: 'border-collapse:collapse;width:100%;font-size:12px'}, h('tr', {}, th('Line'), th('Use'), th('Cont.'), th('Out'), th('Name'), th('Type'), th('Array'), th('Unit'), th('Formula')));
+  const resOf = {}; for (const r of ML.res || []) resOf[r.line] = r;
+  const cell = (...k) => h('td', {style: 'border:1px solid var(--line);padding:0'}, ...k), inp = (l, k, wd) => h('input', {value: l[k], style: 'width:100%;box-sizing:border-box;border:0;background:transparent;color:inherit;padding:3px 5px;font:12px ui-monospace,Menlo,Consolas,monospace' + (wd ? ';min-width:' + wd : ''), onfocus: e => { ML.focusIn = e.target; S.sel = S.lines.indexOf(l); }, oninput: e => { l[k] = e.target.value; save(); }}),
+    ck = (l, k) => h('input', {type: 'checkbox', checked: !!l[k], onchange: e => { l[k] = e.target.checked; save(); }});
+  S.lines.forEach((l, i) => { const r = resOf[i + 1], bad = r && r.err; const fi = inp(l, 'formula', '260px'); if (bad) fi.style.background = 'rgba(229,57,53,.15)'; if (bad) fi.title = r.err;
+    tb.append(h('tr', {style: S.sel === i ? 'outline:2px solid var(--accent)' : ''}, h('td', {style: 'border:1px solid var(--line);text-align:center;cursor:pointer;background:var(--bg)', onclick: () => { S.sel = i; save(); ML.draw(); }}, String(i + 1)), cell(ck(l, 'use')), cell(ck(l, 'cont')), cell(ck(l, 'out')), cell(inp(l, 'name', '90px')),
+      cell(sel([['Real', 'Real'], ['Integer', 'Integer'], ['Boolean', 'Boolean']], l.type, v => { l.type = v; save(); }, {style: 'border:0;width:100%'})), cell(sel([['Yes', 'Yes'], ['No', 'No']], l.array, v => { l.array = v; save(); }, {style: 'border:0;width:100%'})), cell(inp(l, 'unit', '50px')), cell(fi))); });
+  const grid = h('div', {style: 'flex:1;min-height:90px;overflow:auto;background:var(--panel);border-bottom:1px solid var(--line)'}, tb);
+  // results
+  const resBox = h('div', {style: 'max-height:36%;overflow:auto;border-bottom:1px solid var(--line);padding:4px 8px;font-size:12px;display:' + (ML.res ? 'block' : 'none')});
+  if (ML.res){ const f = v => !Number.isFinite(v) ? '–' : Math.abs(v) >= 1e5 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(3) : String(+v.toPrecision(6));
+    resBox.append(h('div', {style: 'font-weight:600;margin-bottom:2px'}, 'Results for ' + (w ? w.name : '')));
+    for (const r of ML.res) resBox.append(h('div', {style: 'display:flex;gap:10px;' + (r.err ? 'color:#e53935' : '')}, h('span', {style: 'width:2.5em;color:var(--muted)'}, 'L' + r.line), h('b', {style: 'min-width:90px'}, r.name || '(no name)'), h('span', {}, r.err ? r.err : r.arr ? r.count + ' of ' + r.total + ' samples  min ' + f(r.min) + '  mean ' + f(r.mean) + '  max ' + f(r.max) + (r.unit ? ' ' + r.unit : '') : f(r.scalar) + (r.unit ? ' ' + r.unit : '') + '  (single value)'))); }
+  const prev = h('canvas', {style: 'width:100%;height:150px;display:' + (ML.plot && ML.res ? 'block' : 'none') + ';border-bottom:1px solid var(--line)'}); ML.canvas = prev;
+  // buttons
+  const btn = (t, f, o) => h('button', Object.assign({onclick: f, style: 'min-width:84px'}, o || {}), t);
+  const mv = (fn) => { fn(); save(); ML.draw(); };
+  const row1 = h('div', {style: 'display:flex;gap:8px;flex-wrap:wrap;padding:8px 10px;align-items:center'}, btn('Insert Line', () => mv(() => { S.lines.splice(Math.max(0, S.sel), 0, ML.blank()); })), btn('Add Line', () => mv(() => { S.lines.push(ML.blank()); S.sel = S.lines.length - 1; })), btn('Delete Line', () => mv(() => { if (S.lines.length > 1) S.lines.splice(S.sel, 1); else S.lines[0] = ML.blank(); S.sel = Math.max(0, Math.min(S.sel, S.lines.length - 1)); })), btn('Replace', () => mlReplace()),
+    sel([['', 'Insert…'], ['', '─ Curves in this well'], ...(w ? [...new Set(CV.list(w).map(c => c.mnem))].map(m => [m, m]) : []), ['', '─ Line names'], ...S.lines.filter(l => l.name).map(l => [l.name, l.name]), ['', '─ Functions'], ...['abs(', 'sqrt(', 'ln(', 'log(', 'exp(', 'pow(', 'min(', 'max(', 'clamp(', 'if(', 'avg(', 'sum(', 'median(', 'smooth(', 'lag(', 'cum(', 'deriv('].map(f => [f, f])], '', v => { if (!v) return; const el = ML.focusIn && ML.focusIn.isConnected ? ML.focusIn : null; const l = S.lines[S.sel]; if (!l) return; l.formula += v; save(); ML.draw(); }, {title: 'Add a curve, line name or function to the end of the selected formula'}));
+  const lab = (t, ...k) => h('label', {style: 'display:flex;gap:6px;align-items:center;font-size:12px'}, ...k, t);
+  const opts = h('div', {style: 'display:flex;gap:18px;flex-wrap:wrap;padding:0 10px 8px;align-items:flex-end'},
+    h('div', {style: 'display:flex;flex-direction:column;gap:6px'}, lab('Check input curves for null data', h('input', {type: 'checkbox', checked: S.chkIn, onchange: e => { S.chkIn = e.target.checked; save(); }})), lab('Check intermediate results for null data', h('input', {type: 'checkbox', checked: S.chkMid, onchange: e => { S.chkMid = e.target.checked; save(); }}))),
+    h('div', {style: 'display:flex;flex-direction:column;gap:6px'}, h('div', {style: 'display:flex;gap:6px;align-items:center;font-size:12px'}, 'Output', sel([['curves', 'Add curves to well'], ['preview', 'Preview only']], S.dest, v => { S.dest = v; save(); })), h('div', {style: 'display:flex;gap:6px;align-items:center;font-size:12px'}, 'Run on', sel([['active', 'Active well'], ['checked', 'Checked wells'], ['all', 'All wells']], S.runOn, v => { S.runOn = v; save(); }))),
+    h('div', {style: 'margin-left:auto;display:grid;grid-template-columns:auto 110px;gap:4px 8px;align-items:center;font-size:12px'}, 'Top', h('input', {value: S.top, placeholder: w ? String(w.depth[0]) : '', onchange: e => { S.top = e.target.value; save(); }}), 'Bottom', h('input', {value: S.bottom, placeholder: w ? String(w.depth[w.depth.length - 1]) : '', onchange: e => { S.bottom = e.target.value; save(); }})),
+    h('div', {style: 'display:flex;flex-direction:column;gap:6px;align-items:flex-end'}, btn('Plot', () => { ML.plot = !ML.plot; ML.draw(); mlPlot(); }, {title: 'Show the results as curves against depth', style: 'min-width:50px'}), lab('Show Progress Bar', h('input', {type: 'checkbox', checked: S.progress, onchange: e => { S.progress = e.target.checked; save(); }}))));
+  const pbar_ = h('div', {style: 'display:none;height:6px;background:var(--line);margin:0 10px 6px'}, h('div', {style: 'height:100%;width:0;background:var(--accent)'})); ML.pb = pbar_;
+  const foot = h('div', {style: 'display:flex;gap:8px;justify-content:flex-end;padding:8px 10px;border-top:1px solid var(--line);background:var(--bg)'},
+    btn('Run All', async e => { const b = e.target; b.disabled = true; try { if (S.progress && S.runOn !== 'active') pbar_.style.display = 'block'; const r = await ML.exec((f, t) => { pbar_.firstChild.style.width = Math.round(f * 100) + '%'; }); pbar_.style.display = 'none'; if (r) toast((r.errs ? r.errs + ' line' + (r.errs === 1 ? '' : 's') + ' with problems. ' : 'Done. ') + (S.dest === 'curves' ? r.total + ' curve' + (r.total === 1 ? '' : 's') + ' added or updated on ' + r.wells + ' well' + (r.wells === 1 ? '' : 's') + '.' : 'Preview only.'), 5000); } catch (err) { toast(err.message || String(err), 6000); } b.disabled = false; ML.draw(); if (ML.plot) mlPlot(); }),
+    btn('Load', () => mlLoad()), btn('Save', () => mlSave()), btn('Clear All', () => { if (confirm('Clear every line?')){ S.lines = [ML.blank()]; S.sel = 0; ML.res = null; save(); ML.draw(); } }), btn('Close', mlClose), btn('Help', () => mlHelp()));
+  win.append(title, grid, resBox, prev, row1, opts, pbar_, foot);
+  if (ML.plot && ML.res) requestAnimationFrame(mlPlot);
+};
+function mlPlot(){
+  const cv = ML.canvas; if (!cv || !ML.res) return; const w = A.sel && wellOf(A.sel); if (!w) return; const arrs = ML.res.filter(r => r.arr && (r.out || !ML.res.some(q => q.out && q.arr))); cv.style.display = 'block'; const {g, w: W, h: H} = setupCanvas(cv); g.clearRect(0, 0, W, H); if (!arrs.length){ g.fillStyle = css('--muted'); g.font = '12px system-ui'; g.fillText('No array results to plot.', 10, 20); return; }
+  const D = w.depth, n = D.length, d0 = D[0], d1 = D[n - 1], tw = Math.min(160, (W - 50) / arrs.length), pal = ['#e53935', '#2f5fe0', '#1a7f37', '#ff9800', '#8e24aa', '#00897b'];
+  arrs.forEach((r, k) => { const x0 = 40 + k * tw; let mn = r.min, mx = r.max; if (!(mx > mn)){ mn -= 1; mx += 1; } g.strokeStyle = css('--line'); g.strokeRect(x0 + .5, 16.5, tw - 6, H - 20); g.fillStyle = css('--text'); g.font = '600 11px system-ui'; g.textAlign = 'left'; g.fillText(r.name, x0 + 3, 11);
+    g.strokeStyle = pal[k % pal.length]; g.lineWidth = 1.2; g.beginPath(); let pen = false; const step = Math.max(1, Math.floor(n / 800)); for (let i = 0; i < n; i += step){ const v = r.arr[i]; if (!Number.isFinite(v)){ pen = false; continue; } const x = x0 + 2 + (v - mn) / (mx - mn) * (tw - 10), y = 17 + (D[i] - d0) / (d1 - d0) * (H - 22); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; } g.stroke(); });
+  g.fillStyle = css('--muted'); g.font = '10px system-ui'; g.textAlign = 'right'; g.fillText(String(Math.round(d0)), 36, 26); g.fillText(String(Math.round(d1)), 36, H - 6);
+}
+function mlReplace(){
+  const a = h('input', {placeholder: 'Find', style: 'width:100%;margin-bottom:6px'}), b = h('input', {placeholder: 'Replace with', style: 'width:100%'}), scope = h('input', {type: 'checkbox', checked: true});
+  dialog('Replace in formulas', h('div', {}, a, b, h('label', {class: 'sm', style: 'display:flex;gap:6px;margin-top:8px'}, scope, 'Also replace in the Name column')), [{label: 'Replace all', primary: true, run: close => { if (!a.value) return; let n = 0; for (const l of ML.st.lines){ const f = l.formula.split(a.value).length - 1; if (f){ l.formula = l.formula.split(a.value).join(b.value); n += f; } if (scope.checked){ const g = l.name.split(a.value).length - 1; if (g){ l.name = l.name.split(a.value).join(b.value); n += g; } } } ML.save(); close(); ML.draw(); toast(n + ' replaced.'); }}]);
+}
+function mlSave(){
+  const sets = store.get('ps-mlsets', {}), nm = h('input', {value: ML.st.set || '', placeholder: 'Name for this equation set', style: 'width:100%'});
+  dialog('Save equations', h('div', {}, nm, h('div', {class: 'sm muted', style: 'margin-top:6px'}, Object.keys(sets).length ? 'Saved sets: ' + Object.keys(sets).join(', ') : 'Saved in this browser. You can also download a file to share.')),
+    [{label: 'Save in browser', primary: true, run: close => { const n = nm.value.trim(); if (!n) return toast('Name the set first.'); sets[n] = {lines: JSON.parse(JSON.stringify(ML.st.lines)), top: ML.st.top, bottom: ML.st.bottom, chkIn: ML.st.chkIn, chkMid: ML.st.chkMid}; store.set('ps-mlsets', sets); ML.st.set = n; ML.save(); close(); toast('Saved “' + n + '”.'); }},
+     {label: 'Download file', run: close => { const n = (nm.value.trim() || 'equations').replace(/[^\w.-]+/g, '_'); lasDownload(n + '.mlf.json', JSON.stringify({lines: ML.st.lines, top: ML.st.top, bottom: ML.st.bottom, chkIn: ML.st.chkIn, chkMid: ML.st.chkMid}, null, 1)); close(); }}]);
+}
+function mlLoad(){
+  const sets = store.get('ps-mlsets', {}), names = Object.keys(sets), pick = sel([['', names.length ? 'Choose a saved set…' : 'No saved sets yet'], ...names.map(n => [n, n])], '', () => {}), file = h('input', {type: 'file', accept: '.json,application/json', style: 'margin-top:8px'});
+  const apply = (d, nm) => { if (!d || !Array.isArray(d.lines)) throw new Error('That is not an equation file.'); ML.st.lines = d.lines.map(l => Object.assign(ML.blank(), l)); if (!ML.st.lines.length) ML.st.lines = [ML.blank()]; for (const k of ['top', 'bottom', 'chkIn', 'chkMid']) if (k in d) ML.st[k] = d[k]; ML.st.set = nm || ''; ML.st.sel = 0; ML.res = null; ML.save(); ML.draw(); };
+  dialog('Load equations', h('div', {}, pick, h('div', {}, file)), [{label: 'Load', primary: true, run: async close => { try { if (file.files[0]) apply(JSON.parse(await file.files[0].text()), file.files[0].name.replace(/\.mlf\.json$|\.json$/, '')); else if (pick.value) apply(sets[pick.value], pick.value); else return toast('Pick a saved set or choose a file.'); close(); } catch (e) { toast(e.message || String(e), 6000); } }}, ...(names.length ? [{label: 'Delete selected', run: close => { if (pick.value && confirm('Delete saved set ' + pick.value + '?')){ delete sets[pick.value]; store.set('ps-mlsets', sets); close(); } }}] : [])]);
+}
+function mlHelp(){
+  dialog('Multi-line formulae: help', h('div', {style: 'max-height:62vh;overflow:auto;font-size:13px;line-height:1.5'},
+    h('p', {}, 'Each line gets a Name and a Formula. Later lines can use the names of earlier lines as well as any curve in the well (by its curve name). A line with Out ticked is added to the well as a new curve. Array = Yes gives a curve over depth; Array = No gives one number (use avg(), sum(), maxof()… to summarise a curve).'),
+    h('p', {}, h('b', {}, 'Cont.'), ' continues the formula of the line above, so a long formula can be split over several lines. ', h('b', {}, 'Use'), ' turns a line on or off. ', h('b', {}, 'Type'), ': Real, Integer (rounded) or Boolean (1 or 0). Top and Bottom limit the depth range (blank = the whole well).'),
+    h('p', {}, 'Operators: + - * / ^ %   comparisons: < > <= >= == !=   logic: and, or, not.'),
+    h('div', {style: 'margin:8px 0'}, ...ML.FN_HELP.map(([f, d]) => h('div', {style: 'margin:4px 0'}, h('code', {}, f), h('div', {class: 'sm muted'}, d)))),
+    h('p', {}, h('b', {}, 'Examples')), h('pre', {style: 'background:var(--bg);padding:8px;border-radius:6px;overflow:auto'}, 'IGR    = (GR - 20) / (150 - 20)\nVSH    = if(IGR < 0, 0, if(IGR > 1, 1, IGR))     (or clamp(IGR,0,1))\nPHID   = (2.65 - RHOB) / (2.65 - 1.0)\nPHIE   = clamp(0.5 * (PHID + NPHI), 0, 0.4)\nGRMEAN = avg(GR)                      (Array = No)\nGRSM   = smooth(GR, 11)')),
+    [])
+}
+// ---- page
+function multilinePage(){
+  return h('div', {style: 'padding:10px 12px;font-size:13px;line-height:1.5'}, h('div', {style: 'font-weight:600;margin-bottom:4px'}, 'Multiline Equation'), h('div', {class: 'sm', style: 'color:var(--muted)'}, 'A playground for multi-line formulae. Write any equation over the well’s curves, build one line on top of another, and add the results to the well as new curves.'),
+    h('div', {style: 'margin:10px 0;display:flex;gap:8px;flex-wrap:wrap'}, h('button', {class: 'primary', onclick: mlOpen}, 'Open the formula window'), h('button', {onclick: mlHelp}, 'Help')),
+    h('div', {class: 'sm muted'}, 'The window stays open while you look at logs, so you can run a formula and see the new curve in the Well Log or Cross Section (Add Track, then pick the curve). Saved sets: ' + (Object.keys(store.get('ps-mlsets', {})).join(', ') || 'none yet') + '.'));
+}
+bus.on('page', () => { if (A.page === 'Multiline') mlOpen(); });
+bus.on('sel', () => { if (ML.win && ML.win.isConnected && ML.win.style.display !== 'none'){ ML.res = null; ML.draw(); } });
 
 // Quicklook analysis: preset tables per zone (lithology, salinity, cutoffs) plus well defaults (reservoir type), salt zones and omit-from-map.
 // A preset is a named bundle of the same parameters the detailed pages edit, stored at the zone or default scope.
